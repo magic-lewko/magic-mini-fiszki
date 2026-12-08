@@ -1,10 +1,10 @@
 // Made by build.mjs. Do not edit by hand.
-const VERSION = 'd4d89d34b8e5'
+const VERSION = 'fc5d160ffc9f'
 const FILES = [
   './',
   './index.html',
-  './assets/index-CISPUY8A.css',
-  './assets/index-Detue5M8.js',
+  './assets/index-CqeZoxr-.css',
+  './assets/index-DQA47sor.js',
   './icon-180.png',
   './icon-192.png',
   './icon-512.png',
