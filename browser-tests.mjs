@@ -1,8 +1,8 @@
 // A smoke test of the app in real Chrome (headless) through CDP. The app is driven by touch.
 // It checks file import, the start straight on a card, swipes in four directions (Input.dispatchTouchEvent),
 // the four grade buttons under the card (Trash, Don't know, Not sure, Know), a double tap as undo, a quiet study
-// screen (only the word, the translation and the speaker, no menu, no toasts, the progress bar hidden), the quiet
-// lowering of a grade after 8 s, the home screen with only "Reviews" (and "+10"), the gesture tutorial only from
+// screen (the word, the translation and the speaker, with the game bar over the card), the quiet
+// lowering of a grade after 8 s, the home screen with level, goals and "Play", rounds, wins, the gesture tutorial only from
 // the menu, decks (on, off, add and remove), prefers-reduced-motion, a small screen, no sideways scrolling, offline,
 // service worker updates and the backup, and at the end the engine: review cap and order by urgency, catch-up
 // mode, streak with freezes, interference, leech and the badge on the icon.
@@ -137,7 +137,11 @@ async function screenshot(name) {
   const { data } = await cdp('Page.captureScreenshot', { format: 'png' })
   writeFileSync(join(WORK, `screenshot-${name}.png`), Buffer.from(data, 'base64'))
 }
+// A win over the whole screen (T3) takes taps until it goes, so touches and keys wait for it like a user would.
+// Only a tap on the win itself goes at once.
+const noWin = (ms = 4000) => waitFor(`!document.getElementById('win')`, ms)
 async function point(selector, top = false) {
+  if (selector !== '#win') await noWin()
   return js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: ${top ? 'r.top + 40' : 'r.top + r.height / 2'} } })()`)
 }
 async function tap(selector, top = false) {
@@ -180,6 +184,7 @@ async function drag(selector, dx, dy, steps = 8, pause = 16) {
 const SWIPES = { right: [170, 0], left: [-170, 0], up: [0, -150], down: [0, 150] }
 const swipe = (direction) => drag('#card', ...SWIPES[direction])
 async function key(k) {
+  await noWin()
   const code = { ' ': 'Space', ArrowUp: 'ArrowUp', ArrowDown: 'ArrowDown', ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight' }[k] || k
   const codes = { ' ': 32, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 }
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: codes[k], text: k === ' ' ? ' ' : undefined })
@@ -202,6 +207,7 @@ const noteText = () => js(`document.getElementById('note').hidden ? '' : documen
 const swStatus = () => js(`new Promise((ok) => { const k = new MessageChannel(); k.port1.onmessage = (e) => ok(e.data); navigator.serviceWorker.controller.postMessage('status', [k.port2]) })`)
 const library = () =>
   js(`new Promise((ok, no) => { const r = indexedDB.open('mmf'); r.onerror = () => no(r.error); r.onsuccess = () => { const g = r.result.transaction('dane').objectStore('dane').get('talia'); g.onsuccess = () => { ok(g.result); r.result.close() } } })`)
+const play = () => js(`document.getElementById('play-reviews').click(); 1`)
 const clickByText = (where, text) => js(`[...document.querySelectorAll(${JSON.stringify(where)} + ' button')].find((b) => b.textContent === ${JSON.stringify(text)}).click()`)
 // The menu is hidden on the study screen (B), so to read stats during a session we open it
 // by script. The table of numbers is under "Details", so we open it before reading.
@@ -357,7 +363,7 @@ async function revealAndGrade(direction) {
 // A fresh card is one that is neither revealed nor entering. Without this the test taps a card
 // that is just flying out, and its events go away with the removed element.
 const waitForFreshCard = (ms = 6000) =>
-  waitFor(`!!document.getElementById('card') && !document.getElementById('card').classList.contains('revealed') && !document.getElementById('card').classList.contains('entering')`, ms)
+  waitFor(`!document.getElementById('win') && !!document.getElementById('card') && !document.getElementById('card').classList.contains('revealed') && !document.getElementById('card').classList.contains('entering')`, ms)
 
 async function closeTutorial() {
   if (await js(`document.getElementById('tutorial').hidden`)) return
@@ -410,14 +416,15 @@ try {
   check('after adding words the home screen', await waitFor(`!document.getElementById('card') && !!document.getElementById('play-reviews')`, 8000), (await stageText()).replace(/\n+/g, ' | '))
   check('deck in IndexedDB', (await library()).slowa.length === N)
   const home = await stageText()
-  check('home: only the "Reviews" button', (await homeButtons()) === 'Reviews', await homeButtons())
-  check('home: no games, no deck summary and no session summary', await js(`!document.querySelector('#play-crossword, #play-letters, .deck-summary, .deck-track, .deck-count, .session-end, .stats')`))
+  check('home: one "Play" button, no "+10"', (await homeButtons()) === 'Play' && !(await js(`!!document.getElementById('add-new')`)), await homeButtons())
+  check('home (T3): level with its XP bar, daily goal, streak and the words goal', await js(`!!document.querySelector('#player .xp-track') && !!document.getElementById('daily-goal') && !!document.getElementById('streak') && !!document.getElementById('goal-card')`))
+  check('home (T3): level 1, 0/60 cards today, 0 / N words', /Level 1/.test(home) && home.includes('0/60') && home.includes(`0 / ${N}`), home.replace(/\n+/g, ' | '))
+  check('home: no session summary before any study', await js(`!document.getElementById('session-end')`))
   check('home: the menu in the corner is visible', await js(`!document.getElementById('menu-button').hidden`))
-  check('home: no rank, points, daily goal or numbers', !/rank|points|daily goal|solid|\d+ \/ \d+/i.test(home), home.replace(/\n+/g, ' | '))
   check('home: fits without scrolling and does not scroll sideways', (await fits('#stage .screen')) && (await scrollsSideways()) === '', await scrollsSideways())
   await screenshot('home')
 
-  await clickByText('#stage', 'Reviews')
+  await clickByText('#stage', 'Play')
   check('a card after going into reviews', await waitFor(`!!document.getElementById('card')`, 8000))
 
   // ---------------------------------------------------------------------------------------------
@@ -442,13 +449,16 @@ try {
   const top = await js(`(() => {
     const g = document.querySelector('.top')
     return {
-      text: g.innerText.trim(),
+      text: g.innerText.trim().replace(/\s+/g, ' '),
+      steps: g.querySelectorAll('#round-track i').length,
       bars: g.querySelectorAll('.deck-progress i').length,
       barHidden: getComputedStyle(g.querySelector('.deck-progress')).visibility === 'hidden',
+      fits: g.scrollWidth <= g.clientWidth + 1,
       actionsHeight: Math.round(document.getElementById('actions').getBoundingClientRect().height),
     }
   })()`)
-  check('study screen: the top has no digits and no text, the progress bar is hidden', top.text === '' && top.bars === 2 && top.barHidden, JSON.stringify(top))
+  check('study screen (T3): the game bar over the card - level, daily goal, combo, XP and the round in steps', /Lv 1/.test(top.text) && /0\/60/.test(top.text) && /combo/.test(top.text) && /XP/.test(top.text) && /Round 1/.test(top.text) && top.steps >= 1 && top.fits, JSON.stringify(top))
+  check('study screen: the goal bar is hidden during study', top.bars === 2 && top.barHidden, JSON.stringify(top))
   check('study screen: the bottom of the screen takes no space', top.actionsHeight <= 1, `${top.actionsHeight} px`)
   // The card stands above the grade buttons, which end together with the screen.
   const cardBox = await js(`(() => {
@@ -514,7 +524,7 @@ try {
   })()`)
   check(
     'swipe right: color, icon and label "Know" before the finger lets go',
-    during.visible && during.icon === '✓' && during.label === 'Know' && during.color === 'rgb(0, 179, 131)' && during.border === 'rgb(0, 179, 131)',
+    during.visible && during.icon === '✓' && during.label === 'Know' && during.color === 'rgb(52, 227, 164)' && during.border === 'rgb(52, 227, 164)',
     JSON.stringify(during),
   )
   check(
@@ -622,7 +632,7 @@ try {
   check('undoing the trash says so', (await toastText()) === 'Skip undone.', await toastText())
   await tap('#card .close')
   check('the cross on the card ends study and shows the home screen', await waitFor(`!document.getElementById('card') && !!document.getElementById('play-reviews')`, 4000), (await stageText()).replace(/\n+/g, ' | '))
-  await clickByText('#stage', 'Reviews')
+  await play()
   await waitFor(`!!document.getElementById('card')`)
   await waitFor(`!document.getElementById('card').classList.contains('entering')`, 3000)
   const trashHidden = await cardWord()
@@ -640,7 +650,7 @@ try {
   // ---------------------------------------------------------------------------------------------
   // The keyboard copies the four swipes (shortcuts for tests and for an external keyboard)
   // ---------------------------------------------------------------------------------------------
-  await clickByText('#stage', 'Reviews')
+  await play()
   await waitFor(`!!document.getElementById('card')`)
   const xpBeforeKeys = await xp()
   await key(' ')
@@ -659,7 +669,7 @@ try {
   // ---------------------------------------------------------------------------------------------
   // The four grade buttons under the card do the same as the swipes
   // ---------------------------------------------------------------------------------------------
-  await clickByText('#stage', 'Reviews')
+  await play()
   await waitFor(`!!document.getElementById('card')`)
   await waitForFreshCard()
   let xpBeforeButton = await xp()
@@ -701,24 +711,22 @@ try {
   await js(`(() => { const s = JSON.parse(localStorage.getItem('mmf-v1')); delete s.pominiete[${JSON.stringify(wordBeforeButton)}]; localStorage.setItem('mmf-v1', JSON.stringify(s)) })(); 1`)
 
   // ---------------------------------------------------------------------------------------------
-  // D: the session end goes to the home screen, without numbers
+  // T2: the cross after grades shows what the sitting gave, and the home screen offers "Play again"
   // ---------------------------------------------------------------------------------------------
-  await clickByText('#stage', 'Reviews')
+  await play()
   await waitFor(`!!document.getElementById('card')`)
-  for (let i = 0; i < 40 && (await js(`!!document.getElementById('card')`)); i++) {
-    await key(' ')
-    await wait(70)
-    await key('ArrowRight')
-    await wait(340)
-  }
-  check('the session end shows the home screen', await waitFor(`!document.getElementById('card') && !!document.getElementById('play-reviews')`), (await stageText()).replace(/\n+/g, ' | '))
-  await wait(1600)
-  const end = await stageText()
-  check('end: no numbers, points, percent, rank or daily goal', !/\d|points|%|rank|daily goal/i.test(end.replace('+10', '')) && (await js(`!document.querySelector('#stage .session-end, #stage .stat-number')`)), end.replace(/\n+/g, ' | '))
-  // After a session reviews are usually used up, so "+10" stands next to the disabled button.
-  const endButtons = await homeButtons()
-  check('end: the same buttons as on the home screen (with "+10" when reviews are used up)', endButtons === 'Reviews' || endButtons === 'Reviews,+10', endButtons)
-  check('end: the celebration ends by itself', await js(`!document.querySelector('#stage .screen.celebrating')`))
+  for (let i = 0; i < 3; i++) await revealAndGrade('right')
+  await waitForFreshCard()
+  await tap('#card .close')
+  check('summary (T2): the cross after grades shows the sitting summary on the home screen', await waitFor(`!document.getElementById('card') && !!document.getElementById('session-end')`, 4000), (await stageText()).replace(/\n+/g, ' | '))
+  const endStats = await js(`Object.fromEntries([...document.querySelectorAll('#session-end .end-stat')].map((e) => [e.className.replace('end-stat end-', ''), e.innerText.replace(/\\s+/g, ' ').trim()]))`)
+  check(
+    'summary (T2): cards, new words, XP, best combo and time of the sitting',
+    endStats.cards === '3 cards' && /^\d+ new words?$/.test(endStats.new) && /^\+\d+ XP$/.test(endStats.xp) && endStats.combo === '3 best combo' && /^\d+:\d\d time$/.test(endStats.time),
+    JSON.stringify(endStats),
+  )
+  check('summary: one button "Play again"', (await homeButtons()) === 'Play again', await homeButtons())
+  check('end: the celebration ends by itself', await waitFor(`!document.querySelector('#stage .screen.celebrating')`, 3000))
   check('end: fits without scrolling and does not scroll sideways', (await fits('#stage .screen')) && (await scrollsSideways()) === '', await scrollsSideways())
   await screenshot('session-end')
 
@@ -828,7 +836,7 @@ try {
   check('apple progress untouched', !!(await saved()).karty.apple)
 
   const raw = await saved()
-  const backup = { format: 'mmf-kopia', wersja: 2, utworzono: new Date().toISOString(), talia: { slowa: t2.slowa, talie: t2.talie }, postep: { ...raw, exp: 777 } }
+  const backup = { format: 'mmf-kopia', wersja: 2, utworzono: new Date().toISOString(), talia: { slowa: t2.slowa, talie: t2.talie }, postep: { ...raw, exp: raw.exp + 777 } }
   writeFileSync(join(WORK, 'backup-good.json'), JSON.stringify(backup))
   writeFileSync(join(WORK, 'backup-bad.json'), JSON.stringify({ ...backup, postep: { ...raw, exp: -1 } }))
   check('the backup has the new fields (history, reports)', !!backup.postep.historia && Array.isArray(backup.postep.zgloszenia), JSON.stringify(Object.keys(backup.postep)))
@@ -836,8 +844,8 @@ try {
   await fileToInput('#backup-file', join(WORK, 'backup-bad.json'))
   check('a bad backup is rejected with a message', await waitFor(`document.getElementById('toast').textContent.includes('Backup not loaded')`), await toastText())
   await fileToInput('#backup-file', join(WORK, 'backup-good.json'))
-  check('a good backup is loaded', await waitFor(`JSON.parse(localStorage.getItem('mmf-v1')).exp === 777`), String(await xp()))
-  check('the state from before loading is kept', await js(`!!localStorage.getItem('mmf-v1-przed-wczytaniem') && JSON.parse(localStorage.getItem('mmf-v1-przed-wczytaniem')).exp !== 777`))
+  check('a good backup is loaded', await waitFor(`JSON.parse(localStorage.getItem('mmf-v1')).exp === ${raw.exp + 777}`), String(await xp()))
+  check('the state from before loading is kept', await js(`!!localStorage.getItem('mmf-v1-przed-wczytaniem') && JSON.parse(localStorage.getItem('mmf-v1-przed-wczytaniem')).exp === ${raw.exp}`))
   check('the backup dialog describes joining', String(await js(`window.__question`)).includes('joined with the current'), String(await js(`window.__question`)).replace(/\n+/g, ' | '))
 
   const cardsBeforeOxford = Object.keys((await saved()).karty).length
@@ -915,8 +923,8 @@ try {
   check('no cards: the home screen at once, not an empty message', await waitFor(`!!document.getElementById('play-reviews')`, 6000))
   const empty = await stageText()
   check(
-    'no cards: "Reviews" disabled, "+10" next to it and one sentence',
-    (await js(`document.getElementById('play-reviews').disabled`)) && (await homeButtons()) === 'Reviews,+10' && empty.includes('All done for today. Come back tomorrow.'),
+    'no cards: "Play" disabled, no "+10" and one sentence',
+    (await js(`document.getElementById('play-reviews').disabled`)) && (await homeButtons()) === 'Play' && empty.includes('All done for today. Come back tomorrow.'),
     empty.replace(/\n+/g, ' | '),
   )
 
@@ -946,7 +954,7 @@ try {
   check('time: a fast "Know" stays "Know" (+50)', await waitFor(`JSON.parse(localStorage.getItem('mmf-v1')).exp === ${xpBeforeFast + 50}`, 4000), `${xpBeforeFast} -> ${await xp()} pts, ${await cardState()}`)
 
   // A new card (first exposure) is not lowered.
-  await setSave({ karty: {}, pominiete: skipAllBut(3), ustawienia: { dlugoscSerii: 3 } })
+  await setSave({ karty: {}, pominiete: skipAllBut(3) })
   await waitForFreshCard()
   await tap('#card', true)
   await waitFor(`document.getElementById('card').classList.contains('revealed')`)
@@ -954,29 +962,60 @@ try {
   await swipe('right')
   check('time: a new card after 9 s still gets "Know" (+50)', await waitFor(`JSON.parse(localStorage.getItem('mmf-v1')).exp === 50`, 4000), String(await xp()))
 
-  // --- A1: review cap and order by urgency ---
+  // --- A1: order by urgency, one round at a time (T2: no daily cap) ---
   const CAP = 40
   const DUE = 70
   const urgencyCards = {}
   for (let i = 0; i < DUE; i++) {
     urgencyCards[IDS[i]] = [savedCard({ due: inMinutes(-(300 - i)), stability: 200 - i, last: inMinutes(-5 * 1440) })]
   }
-  const capSettings = { maksPowtorekDziennie: CAP, noweDziennie: 5, dlugoscSerii: 20 }
+  const capSettings = { maksPowtorekDziennie: CAP }
   await setSave({ karty: urgencyCards, pominiete: skipAllBut(DUE + 5), ustawienia: capSettings })
   await waitFor(`!!document.getElementById('card')`)
   check('cap: the first card is the most urgent one (the lowest recall chance), not the oldest due date', (await cardWord()) === IDS[DUE - 1], `${await cardWord()}, and the oldest due date has ${IDS[0]}`)
-  check(`cap: stats give ${CAP} due + 5 new, not the whole backlog`, await menuHas('To do today', '45'))
+  check('rounds (T2): the next round has 10 cards, not the whole backlog', await menuHas('Next round', '10 cards'))
+  check(`rounds (T2): ${DUE} due is under 2x the cap, so no catch-up`, await menuHas('Catch-up mode', 'no'))
   check('cap: the real backlog is only in the stats', await menuHas('Due now', String(DUE)))
 
   // --- A2: catch-up mode ---
   const debtCards = {}
   for (let i = 0; i < 200; i++) debtCards[IDS[i]] = [savedCard({ due: inMinutes(-(2000 - i)), stability: 20 })]
-  await setSave({ karty: debtCards, pominiete: skipAllBut(200), ustawienia: { maksPowtorekDziennie: 60, dlugoscSerii: 20 } })
+  await setSave({ karty: debtCards, pominiete: skipAllBut(200), ustawienia: { maksPowtorekDziennie: 60 } })
   await waitFor(`!!document.getElementById('card')`)
   check('catch-up: the study screen does not show the debt number', !/200|Due/.test(await stageText()), (await stageText()).replace(/\n+/g, ' | '))
   check('catch-up: the flag is saved in progress', (await saved()).nadrabianie?.aktywne === 1, JSON.stringify((await saved()).nadrabianie))
   check('catch-up: the menu says plainly the mode is on', await menuHas('Catch-up mode', 'yes'))
-  check('catch-up: review limit 1.5x the cap and zero new words', await menuHas('To do today', '90'))
+  check('catch-up (T2): the next round is one round of reviews', await menuHas('Next round', '10 cards'))
+
+  // --- T1: "Don't know" on the last card of a round is not lost, it comes back in the same sitting ---
+  await setSave({ karty: {}, pominiete: skipAllBut(3) })
+  await waitFor(`!!document.getElementById('card')`)
+  for (let i = 0; i < 2; i++) await revealAndGrade('right')
+  await waitForFreshCard()
+  const lastOfRound = await cardWord()
+  await revealAndGrade('left')
+  check('round win (T3): the end of a round shows "Round 1 done" with its XP', await waitFor(`document.getElementById('win')?.innerText.includes('Round 1 done')`, 3000), await js(`document.getElementById('win')?.innerText || 'no win'`))
+  check('round win: XP of the round on the win', /\+\d+ XP/.test(await js(`document.getElementById('win')?.innerText || ''`)))
+  await screenshot('round-win')
+  // The round win lets the touch through (T3): the first touch closes it and already reaches the card under it.
+  await waitFor(`!!document.getElementById('card') && !document.getElementById('card').classList.contains('entering')`, 3000)
+  check('round win: still on the screen when the next card is ready', await js(`!!document.getElementById('win')`))
+  await tap('#win')
+  check('round win: a touch closes it at once', await waitFor(`!document.getElementById('win')`, 600))
+  check('round win: the same touch reaches the card under it (revealed), so a fast swipe is not lost', await waitFor(`!!document.getElementById('card')?.classList.contains('revealed')`, 1000), await cardState())
+  check(`T1: "${lastOfRound}" graded "Don't know" as the last card comes back in the same sitting`, await waitFor(`document.querySelector('#card .word')?.textContent === ${JSON.stringify(lastOfRound)}`, 4000), await cardState())
+  check('T2: the game bar says Round 2', /Round 2/.test(await js(`document.querySelector('.top').innerText`)), await js(`document.querySelector('.top').innerText`))
+  await swipe('right')
+
+  // --- T2: rounds go on while there is something to learn, then the sitting ends with its summary ---
+  for (let i = 0; i < 12; i++) {
+    // The last grade ends the sitting only after the card flies out, so wait for a fresh card or the summary.
+    await waitFor(`!document.getElementById('win') && (!!document.getElementById('session-end') || (!!document.getElementById('card') && !document.getElementById('card').classList.contains('revealed') && !document.getElementById('card').classList.contains('entering')))`, 6000)
+    if (!(await js(`!!document.getElementById('card')`))) break
+    await revealAndGrade('right')
+  }
+  check('T2: when every card is learned the sitting ends with its summary', await waitFor(`!document.getElementById('card') && !!document.getElementById('session-end')`, 6000), (await stageText()).replace(/\n+/g, ' | '))
+  check('T2: all three words were learned in this sitting', Object.keys((await saved()).karty).filter((k) => k.endsWith('|en') || !k.includes('|')).length >= 3 && (await stageText()).includes('All done'), (await stageText()).replace(/\n+/g, ' | '))
 
   // --- A3: streak (one card, freeze) ---
   await setSave({ karty: oneCard, pominiete: onlyFirst, streak: { ...defaultSave.streak, dni: 3, ostatniDzien: yesterdayDate } })
@@ -999,7 +1038,7 @@ try {
   await setSave({
     karty: { [IDS[0]]: [savedCard({ due: inMinutes(5 * 1440), stability: 30 })] },
     pominiete: onlyFirst,
-    ustawienia: { mowienie: true, dlugoscSerii: 5, podpowiedzMowienie: 'litera' },
+    ustawienia: { mowienie: true, podpowiedzMowienie: 'litera' },
   })
   check('speaking card: the app goes to a speaking card', await waitFor(`!!document.querySelector('#card.direction-pl')`), (await stageText()).replace(/\n+/g, ' | '))
   await wait(7500)
@@ -1029,16 +1068,15 @@ try {
   await setSave({
     karty: { [pair.a]: [savedCard({ due: inMinutes(10 * 1440), stability: 12, introduced: inMinutes(-1440) })] },
     pominiete: skippedBeforeB,
-    ustawienia: { dlugoscSerii: 5 },
   })
   await waitFor(`!!document.getElementById('card')`)
   check(`interference: "${pair.b}" skipped, because the similar "${pair.a}" came in yesterday`, (await cardWord()) !== pair.b, `first card: ${await cardWord()}`)
-  await setSave({ karty: {}, pominiete: { ...skippedBeforeB, [pair.a]: todayDate }, ustawienia: { dlugoscSerii: 5 } })
+  await setSave({ karty: {}, pominiete: { ...skippedBeforeB, [pair.a]: todayDate } })
   await waitFor(`!!document.getElementById('card')`)
   check(`interference: without a fresh collision "${pair.b}" comes in first`, (await cardWord()) === pair.b, `first card: ${await cardWord()}`)
 
   // --- A7: the leech panel after 6 mistakes ---
-  const hardWord = { karty: { [IDS[0]]: [savedCard({ due: inMinutes(-60), stability: 2, lapses: 5 })] }, pominiete: onlyFirst, ustawienia: { dlugoscSerii: 3 } }
+  const hardWord = { karty: { [IDS[0]]: [savedCard({ due: inMinutes(-60), stability: 2, lapses: 5 })] }, pominiete: onlyFirst }
   await setSave(hardWord)
   await waitFor(`!!document.getElementById('card')`)
   await revealAndGrade('left')
@@ -1055,7 +1093,7 @@ try {
   // --- I: a flash at every fifth correct card in a row ---
   const comboCards = {}
   for (let i = 0; i < 6; i++) comboCards[IDS[i]] = [savedCard({ due: inMinutes(-(60 + i)) })]
-  await setSave({ karty: comboCards, pominiete: skipAllBut(6), ustawienia: { dlugoscSerii: 10, noweDziennie: 5 } })
+  await setSave({ karty: comboCards, pominiete: skipAllBut(6) })
   await waitFor(`!!document.getElementById('card')`)
   await js(`window.__flash = 0; new MutationObserver(() => { if (!document.getElementById('flash').hidden) window.__flash++ }).observe(document.getElementById('flash'), { attributes: true }); 1`)
   for (let i = 0; i < 5; i++) {
@@ -1076,9 +1114,9 @@ try {
     document.dispatchEvent(new Event('visibilitychange'))
     return window.__badge
   })()`
-  await setSave({ karty: debtCards, pominiete: skipAllBut(200), ustawienia: { maksPowtorekDziennie: 60, dlugoscSerii: 20 } })
+  await setSave({ karty: debtCards, pominiete: skipAllBut(200), ustawienia: { maksPowtorekDziennie: 60 } })
   const badge = await js(fakeBadge)
-  check('badge: leaving the app sets the number of cards for today', badge.length === 1 && badge[0] === 90, JSON.stringify(badge))
+  check('badge: leaving the app sets the number of cards due now', badge.length === 1 && badge[0] === 200, JSON.stringify(badge))
   const errorsBefore = consoleErrors.length
   await js(`(() => {
     delete navigator.setAppBadge
@@ -1129,7 +1167,7 @@ try {
   })()`)
   check(
     'F: the deck bar has a fill of known words and a lighter part of solid words, no digits on the screen',
-    bar.text === '' && bar.known > bar.solid && bar.solid > 0 && /Known 380 of \d+ words, solid 62/.test(bar.label),
+    bar.text === '' && bar.known > bar.solid && bar.solid > 0 && /Known 380 of \d+ words of the goal, solid 62/.test(bar.label),
     JSON.stringify(bar),
   )
 
@@ -1145,7 +1183,7 @@ try {
   const resultRight = await js(`window.__result`)
   check(
     'I: a swipe right gives three channels at once (green, sign ✓, fly-out to the right)',
-    !!resultRight && resultRight.sign === '✓' && resultRight.color === 'rgb(0, 179, 131)' && resultRight.classes.includes('result-yes') && resultRight.classes.includes('fly-out-right'),
+    !!resultRight && resultRight.sign === '✓' && resultRight.color === 'rgb(52, 227, 164)' && resultRight.classes.includes('result-yes') && resultRight.classes.includes('fly-out-right'),
     JSON.stringify(resultRight),
   )
   await waitForFreshCard()
@@ -1157,7 +1195,7 @@ try {
   const resultLeft = await js(`window.__result`)
   check(
     'I: a swipe left gives vermilion, sign ✗ and a fly-out to the left',
-    !!resultLeft && resultLeft.sign === '✗' && resultLeft.color === 'rgb(255, 111, 60)' && resultLeft.classes.includes('fly-out-left'),
+    !!resultLeft && resultLeft.sign === '✗' && resultLeft.color === 'rgb(255, 111, 97)' && resultLeft.classes.includes('fly-out-left'),
     JSON.stringify(resultLeft),
   )
 
@@ -1168,14 +1206,14 @@ try {
     return { bg: get('--bg'), text: get('--text'), muted: get('--muted'), know: get('--know'), almost: get('--almost'), dontKnow: get('--dont-know'), info: get('--info'), onAccent: get('--on-accent') }
   })()`)
   check(
-    'palette: tokens match palette v3',
-    tokens.bg === '#121212' &&
-      tokens.text === '#f2f2f5' &&
-      tokens.muted === '#a1a1ad' &&
-      tokens.know === '#00b383' &&
-      tokens.almost === '#e69f00' &&
-      tokens.dontKnow === '#ff6f3c' &&
-      tokens.info === '#56b4e9' &&
+    'palette: tokens match palette v4 (T3)',
+    tokens.bg === '#0f0b1f' &&
+      tokens.text === '#f7f5ff' &&
+      tokens.muted === '#b9b2d8' &&
+      tokens.know === '#34e3a4' &&
+      tokens.almost === '#ffc83d' &&
+      tokens.dontKnow === '#ff6f61' &&
+      tokens.info === '#5cc8ff' &&
       tokens.onAccent === '#0b0b0d',
     JSON.stringify(tokens),
   )
@@ -1206,15 +1244,15 @@ try {
   const resultNoMotion = await js(`window.__result`)
   check(
     'reduced-motion: the feedback stays (color and sign), only shorter',
-    !!resultNoMotion && resultNoMotion.sign === '✓' && resultNoMotion.color === 'rgb(0, 179, 131)' && resultNoMotion.time === '0.08s' && resultNoMotion.classes.includes('result-yes'),
+    !!resultNoMotion && resultNoMotion.sign === '✓' && resultNoMotion.color === 'rgb(52, 227, 164)' && resultNoMotion.time === '0.08s' && resultNoMotion.classes.includes('result-yes'),
     `${JSON.stringify(resultNoMotion)} :: ${await cardState()}`,
   )
   // The same condition without racing the time: with reduced motion the result sign has only the status color,
   // and the animation only brings it to visibility.
   for (const [tone, color] of [
-    ['yes', 'rgb(0, 179, 131)'],
-    ['almost', 'rgb(230, 159, 0)'],
-    ['no', 'rgb(255, 111, 60)'],
+    ['yes', 'rgb(52, 227, 164)'],
+    ['almost', 'rgb(255, 200, 61)'],
+    ['no', 'rgb(255, 111, 97)'],
   ]) {
     const probe = await resultProbe(tone)
     check(

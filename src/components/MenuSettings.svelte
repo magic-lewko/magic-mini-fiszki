@@ -22,28 +22,16 @@
 
 <div class="section">
   <h3>Settings</h3>
-  <div class="row"><span>New per day</span></div>
-  {@render segments(
-    study.NEW_PER_DAY_OPTIONS.map((o) => [o, String(o)]),
-    'noweDziennie',
-  )}
-  <div class="row" style="margin-top: 8px"><span>Daily review cap</span></div>
-  {@render segments(
-    study.REVIEW_CAP_OPTIONS.map((o) => [o, o === 0 ? 'no limit' : String(o)]),
-    'maksPowtorekDziennie',
-  )}
-  <div class="row" style="margin-top: 8px"><span>Session length</span></div>
-  {@render segments(
-    study.SESSION_LENGTH_OPTIONS.map((o) => [o, String(o)]),
-    'dlugoscSerii',
-  )}
-  <div class="row" style="margin-top: 8px"><span>Daily goal (cards)</span></div>
+  <!-- Study goes in rounds of 10 with no daily limit (T2), so there is no new words limit, review cap or session
+       length here any more. Their saved values stay in the save untouched. -->
+  <div class="row"><span>Daily goal (cards)</span></div>
   {@render segments(
     study.DAILY_GOAL_OPTIONS.map((o) => [o, String(o)]),
     'celDzienny',
   )}
   <div class="row" style="margin-top: 8px"><span>Hint on the speaking card</span></div>
   {@render segments(HINTS, 'podpowiedzMowienie')}
+  {@render toggle('dzwieki', 'Sounds')}
   {@render toggle('autowymowa', 'Speak after reveal')}
   {@render toggle('mowienie', 'Speaking cards (PL → EN)')}
   <!-- Habit anchor (D1): here it can be changed and turned off. -->

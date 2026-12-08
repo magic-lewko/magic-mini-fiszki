@@ -202,6 +202,8 @@ function fixedSettings(s) {
   // (every phone from before this version) gets defaults: an empty anchor and the tutorial not shown.
   if (typeof s.kotwica === 'string') result.kotwica = anchorInEnglish(s.kotwica.trim()).slice(0, MAX_ANCHOR_CHARS)
   if (typeof s.samouczekGestow === 'boolean') result.samouczekGestow = s.samouczekGestow
+  // Sounds (T3): a save from before this version has no field and gets the default (on).
+  if (typeof s.dzwieki === 'boolean') result.dzwieki = s.dzwieki
   // Turned off decks (H) are names from the user: we take only non-empty texts, without repeats. A save without
   // this field (every phone from before this version) gets an empty list, so all decks are on. The name of the deck
   // for words without a deck changed with the English version, so the old name points to the new one.

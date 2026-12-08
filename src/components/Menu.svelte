@@ -2,16 +2,13 @@
   // Menu: a sheet with sections in the order people look for them: stats, decks, words, how to learn,
   // settings, backup, offline, sources. Reported errors are conditional and stand next to the words they are about.
   // The content is counted again after every save (ui.version), and the scroll position stays.
-  import * as study from '../study.js'
   import { ui } from '../ui.svelte.js'
   import {
-    addNewToday,
     clearReports,
     closeMenu,
     copyReports,
     hardCount,
     hardSession,
-    hasNewToIntroduce,
     makeBackup,
     model,
     showAddWords,
@@ -29,7 +26,6 @@
   const state = $derived(model.state)
   const canUndo = $derived(!!model.session && !!model.undo)
   const hard = $derived((void model.state, hardCount()))
-  const newToIntroduce = $derived((void model.state, hasNewToIntroduce()))
 
   // Reports text to copy by hand: selected at once when the clipboard is not available.
   function select(field) {
@@ -49,7 +45,6 @@
       <div class="buttons" style="margin-top: 8px">
         {#if canUndo}<button class="button" type="button" onclick={undoGrade}>Undo last grade</button>{/if}
         <button class="button" type="button" disabled={hard === 0} onclick={hardSession}>{hard ? `Hard words (${hard})` : 'No hard words'}</button>
-        {#if newToIntroduce}<button class="button" id="more-new" type="button" onclick={addNewToday}>{`+${study.EXTRA_NEW} new today`}</button>{/if}
         <button class="button" id="open-gestures" type="button" onclick={showTutorial}>Gestures</button>
         <button class="button primary" type="button" onclick={() => showAddWords()}>Add words</button>
       </div>

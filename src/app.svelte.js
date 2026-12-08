@@ -10,14 +10,17 @@ import { buildCollisions, indexKey } from './collisions.js'
 import { addDeck, merge, parsePasted } from './words.js'
 import { vibrate } from './haptics.js'
 import { speak } from './speech.js'
+import { playSound } from './sounds.js'
 import { gradedCard, sessionWithout, sessionWithoutCurrent, sessionWithoutWord } from './grading.js'
 import {
   CARDS_WITH_TIP,
   DAYS_TO_BACKUP_REMINDER,
   END_CELEBRATION_MS,
+  FLOATER_MS,
   FLY_OUT_MS,
   FLY_OUT_NO_MOTION_MS,
   GRADES,
+  WINS,
   MAX_ERRORS_IN_PREVIEW,
   SECONDS_TO_UNDO,
   SKIP_TIP,
@@ -25,6 +28,7 @@ import {
   count,
   daysSince,
   errorText,
+  formatTime,
   plural,
   skippedCardsText,
   wordsForDeck,
@@ -62,6 +66,12 @@ let importSource = null
 let importResult = null
 let previewTimer = 0
 let savingWords = false
+// Feedback during study (T3): study time of the sitting, the queue of wins over the screen, floating XP.
+let sittingSeconds = 0
+let winQueue = []
+let winTimer = 0
+let floaterNr = 0
+let homeTimer = 0
 
 // Domain data for components (menu, banners). Reading through a getter tracks ui.version, so the view
 // is counted again after every save.
@@ -183,15 +193,98 @@ async function ensureLibrary() {
 
 export const deckProgress = () => study.deckProgress({ words, cards: state.karty, disabledDecks: state.ustawienia.wylaczoneTalie })
 
-// The whole deck bar: the fill is known words, the lighter part is solid words (stability >= 30 days).
-// No digits and no percent: the number is only on the home screen.
+// The goal bar: the fill is known words of the 3000 words goal, the lighter part is solid words
+// (stability >= 30 days). The numbers are on the home screen.
 function refreshBar() {
   const p = deckProgress()
   ui.bar = {
-    known: p.knownRatio,
-    solid: p.solidRatio,
-    label: `Known ${p.known} of ${p.total} words, solid ${p.solid}`,
+    known: p.goalRatio,
+    solid: p.solidGoalRatio,
+    label: `Known ${Math.min(p.known, p.goal)} of ${p.goal} words of the goal, solid ${Math.min(p.solid, p.goal)}`,
   }
+  return p
+}
+
+// Sounds only when they are on in the settings (T3).
+const sound = (name) => {
+  if (state.ustawienia.dzwieki) playSound(name)
+}
+
+// The bar over the card during study (T3): round progress, combo with its multiplier, XP of today and the level.
+function refreshHud() {
+  if (!session) {
+    ui.hud = null
+    return
+  }
+  const level = study.levelFromXp(state.expRazem)
+  const goal = study.dailyGoal(state.historia, state.ustawienia)
+  ui.hud = {
+    training: session.training,
+    round: session.round || 1,
+    cleared: session.cleared,
+    total: session.total,
+    combo: session.combo,
+    multiplier: study.comboMultiplier(session.combo),
+    xpToday: study.xpToday(state.historia),
+    level: level.level,
+    levelRatio: level.ratio,
+    goalRatio: goal.ratio,
+    goalDone: goal.done,
+    goal: goal.goal,
+  }
+}
+
+// "+50" rises from the card after a grade, a multiplier rise gets a big "x2!".
+function floatText(text, tone, big = false) {
+  floaterNr += 1
+  const id = floaterNr
+  ui.floaters = [...ui.floaters, { id, text, tone, big }]
+  setTimeout(() => {
+    ui.floaters = ui.floaters.filter((f) => f.id !== id)
+  }, FLOATER_MS)
+}
+
+// Wins over the whole screen (T3): the end of a round, a new level, the daily goal and a milestone of known words.
+// They come one after another, each goes away by itself or with a tap, and study goes on under them.
+function celebrate(wins) {
+  if (!wins.length) return
+  winQueue.push(...wins)
+  if (!ui.win) nextWin()
+}
+
+function nextWin() {
+  clearTimeout(winTimer)
+  const win = winQueue.shift()
+  ui.win = win ?? null
+  if (!win) return
+  sound(win.sound)
+  vibrate(win.kind === 'round' ? 'combo' : 'end')
+  winTimer = setTimeout(nextWin, win.ms)
+}
+
+export function skipWin() {
+  if (ui.win) nextWin()
+}
+
+function roundWin(done) {
+  return { ...WINS.round, kind: 'round', title: `Round ${done.round} done`, line: `+${done.roundXp} XP` }
+}
+
+// Wins earned by one grade: compared with the state from before it.
+function winsAfterGrade(before) {
+  const wins = []
+  const known = deckProgress().known
+  const milestone = study.milestoneReached(before.known, known)
+  if (milestone) {
+    const left = study.GOAL_WORDS - milestone
+    const line = left > 0 ? `${left} to the 3000 words goal` : milestone === study.GOAL_WORDS ? 'Goal reached: you can talk freely' : 'Bonus words'
+    wins.push({ ...WINS.milestone, kind: 'milestone', title: `${milestone} words`, line })
+  }
+  const level = study.levelFromXp(state.expRazem).level
+  if (level > before.level) wins.push({ ...WINS.level, kind: 'level', title: `Level ${level}`, line: 'Level up!' })
+  const goal = study.dailyGoal(state.historia, state.ustawienia)
+  if (goal.reached && !before.goalReached) wins.push({ ...WINS.goal, kind: 'goal', title: 'Daily goal!', line: `${goal.goal} cards today` })
+  return wins
 }
 
 export const offlineReady = () => !!navigator.serviceWorker?.controller && !!ui.offline && !ui.offline.error && ui.offline.saved === ui.offline.files
@@ -213,6 +306,7 @@ export function showScreen(name, screenData = null) {
   ui.screenNr += 1
   if (name !== 'card') {
     ui.actions = null
+    ui.hud = null
     stopPace()
   }
   // During study the top has nothing to click (B): the menu comes back only on the home screen.
@@ -284,6 +378,7 @@ export function startSession() {
     return
   }
   session = study.newSession(keys)
+  sittingSeconds = 0
   showCard()
 }
 
@@ -307,6 +402,7 @@ export function hardSession() {
     return
   }
   session = study.newSession(keys, true)
+  sittingSeconds = 0
   showCard()
 }
 
@@ -319,8 +415,29 @@ export function pronounce(text) {
 // The card leaves the session without a grade and without a save.
 function dropCurrent() {
   session = sessionWithoutCurrent(session)
-  if (study.sessionDone(session)) showSessionEnd()
+  if (study.sessionDone(session)) finishRound()
   else showCard()
+}
+
+// A sitting goes on in rounds while there is something to study (T1, T2): due cards first, then new words with no
+// daily limit. Cards in their learning steps come back when their time comes, or ahead when nothing else is left,
+// so a word graded a moment ago is not left for tomorrow. Each finished round gets a short win and the next one starts
+// under it. Training is a fixed list, so it ends after its cards.
+function finishRound(wins = []) {
+  if (session && !session.training) {
+    const now = new Date()
+    refreshCatchUp(now)
+    const keys = study.buildSession(pickOptions(now))
+    if (keys.length) {
+      const done = session
+      session = study.nextRound(session, keys)
+      celebrate([...wins, roundWin(done)])
+      showCard()
+      return
+    }
+  }
+  showSessionEnd()
+  celebrate(wins)
 }
 
 function showCard() {
@@ -349,6 +466,7 @@ function showCard() {
   }
   cardsWithTip += 1
   showScreen('card', cardData)
+  refreshHud()
   // After an undone grade the card comes back revealed at once, without vibration and without speaking again.
   if (revealAtOnce) {
     revealAtOnce = false
@@ -399,6 +517,7 @@ function refreshActions() {
     // A double tap undoes with no time limit, so the screen reader does too: 6 seconds apply only to the hint on screen.
     !!undo && ['Undo last grade', undoGrade],
     ['End study', exitToHome],
+    !!ui.win && ['Close the win', skipWin],
   ]
     .filter(Boolean)
     .map(([text, action]) => ({ text, action }))
@@ -441,6 +560,11 @@ export function reveal() {
 export function exitToHome() {
   if (ui.screen !== 'card' || busy) return
   flyOut(null, 'down', () => {
+    // After at least one grade the cross shows what the sitting gave (T2), otherwise it just goes home.
+    if (session?.graded) {
+      showSessionEnd(session.graded >= study.ROUND_SIZE)
+      return
+    }
     session = null
     showHome()
   })
@@ -478,9 +602,16 @@ export function gradeCard(grade) {
   // A snapshot to undo with a double tap: everything this grade changes. State objects are immutable,
   // so keeping references is enough.
   const snapshot = takeSnapshot(key, before)
+  // The state before the grade, to see which wins it gives (T3).
+  const was = {
+    known: deckProgress().known,
+    level: study.levelFromXp(state.expRazem).level,
+    goalReached: study.dailyGoal(state.historia, state.ustawienia, now).reached,
+  }
 
   if (card) state.karty[key] = card
   const seconds = study.cardTime((performance.now() - cardStart) / 1000)
+  sittingSeconds += seconds
   state.dzis = study.addTime(state.dzis, seconds, now)
   // The daily cap applies only to due cards, so new words and training do not use it up.
   if (!session.training && before?.stan === 'powtorka') {
@@ -500,20 +631,39 @@ export function gradeCard(grade) {
   undo = snapshot
 
   const done = study.sessionDone(session)
-  if (done) vibrate('end')
-  else if (session.bonus) vibrate('combo')
-  else vibrate({ 1: 'dontKnow', 2: 'almost' }[finalGrade] || 'know')
-  // Every fifth correct card in a row: a strong flash instead of a number of points (I). Otherwise every card change
-  // gets a weak flash. The tone is always "yes": this is how the version without a framework worked (a reference to
-  // a missing variable `status` always gave the default value).
-  if (session.bonus) flash('yes')
-  else flash('yes', false)
+  const tone = GRADES[finalGrade].tone
+  // Feedback after every grade (T3): XP rising from the card, a burst in the grade color, a sound and a vibration.
+  // A multiplier rise (x2, x3, x4) and every fifth card in a row get a strong edge flash.
+  floatText(`+${session.gained} XP`, tone)
+  ui.burst = { nr: ui.burst.nr + 1, tone }
+  if (session.multiplierUp) {
+    const multiplier = study.comboMultiplier(session.combo)
+    floatText(`Combo x${multiplier}!`, 'combo', true)
+    sound('multiplier')
+    vibrate('combo')
+    flash('yes')
+  } else if (session.bonus) {
+    sound('combo')
+    vibrate('combo')
+    flash('yes')
+  } else {
+    sound({ 1: 'dontKnow', 2: 'almost' }[finalGrade] || 'know')
+    vibrate({ 1: 'dontKnow', 2: 'almost' }[finalGrade] || 'know')
+    flash(finalGrade === 1 ? 'no' : 'yes', false)
+  }
   refreshBar()
+  refreshHud()
+  const wins = winsAfterGrade(was)
   const leech = card && study.needsLeechPanel(card) ? key : null
   flyOut(GRADES[finalGrade], GRADES[finalGrade].direction, () => {
-    if (leech) showLeechPanel(leech)
-    else if (done) showSessionEnd()
-    else showCard()
+    if (leech) {
+      showLeechPanel(leech)
+      celebrate(wins)
+    } else if (done) finishRound(wins)
+    else {
+      showCard()
+      celebrate(wins)
+    }
     offerUndo()
   })
 }
@@ -529,7 +679,7 @@ function showLeechPanel(key) {
 function afterLeechChoice() {
   saveState()
   refreshBar()
-  if (study.sessionDone(session)) showSessionEnd()
+  if (study.sessionDone(session)) finishRound()
   else showCard()
 }
 
@@ -564,11 +714,13 @@ export function skipCurrent() {
   saveState()
   undo = snapshot
   vibrate('discard')
+  sound('discard')
   const done = study.sessionDone(session)
   refreshBar()
+  refreshHud()
   // Skipping is not a grade, so the card leaves without a color and without a direction: only a fade.
   flyOut(null, '', () => {
-    if (done) showSessionEnd()
+    if (done) finishRound()
     else showCard()
     offerUndo()
   })
@@ -713,12 +865,9 @@ function closeTutorial() {
   }
 }
 
-// The session end screen (D): at most three numbers and buttons. No paragraphs, percent or points.
-// The buttons are already the home screen, so after a session the user sees at once what to do next (E).
+// The sitting summary (T2): what the sitting gave - cards, new words, XP, the best combo and the time,
+// and how many cards wait tomorrow when that number is bearable (over the review cap it is debt, which we do not show).
 function sessionSummary(now) {
-  const added = session.newWords || session.cleared
-  const addedLabel = session.newWords ? plural(session.newWords, 'new word', 'new words') : plural(session.cleared, 'reviewed card', 'reviewed cards')
-  const today = study.gradedToday(state.historia, now)
   const tomorrow = study.tomorrowForecast({
     words,
     cards: state.karty,
@@ -728,20 +877,24 @@ function sessionSummary(now) {
     disabledDecks: state.ustawienia.wylaczoneTalie,
   })
   return {
-    title: session.training ? 'Training done' : 'Session done',
-    size: tomorrow.bearable ? 'three' : 'two',
+    title: session.training ? 'Training done' : 'Great sitting!',
     numbers: [
-      [added, addedLabel, 'solid'],
-      [today, plural(today, 'card today', 'cards today')],
-      tomorrow.bearable && [tomorrow.count, plural(tomorrow.count, 'card tomorrow', 'cards tomorrow')],
-    ].filter(Boolean),
+      { value: session.graded || 0, label: plural(session.graded || 0, 'card', 'cards'), key: 'cards' },
+      { value: session.newWords || 0, label: plural(session.newWords || 0, 'new word', 'new words'), key: 'new' },
+      { value: `+${session.xp}`, label: 'XP', key: 'xp' },
+      { value: session.bestCombo || 0, label: 'best combo', key: 'combo' },
+      { value: formatTime(sittingSeconds), label: 'time', key: 'time' },
+    ],
+    tomorrow: tomorrow.bearable ? `${count(tomorrow.count, 'card waits', 'cards wait')} tomorrow.` : '',
   }
 }
 
-function showSessionEnd() {
+// `counts` says if the sitting counts to recovering the streak. A sitting that ended by itself counts, one ended
+// with the cross only after a whole round, so a card and the cross twice do not give the old days back.
+function showSessionEnd(counts = true) {
   const now = new Date()
   // A session counts to recovering the streak: two sessions within 48 h after a break give back the days before it.
-  state.streak = study.countSession(state.streak, now).streak
+  if (counts) state.streak = study.countSession(state.streak, now).streak
   saveState()
   const summary = sessionSummary(now)
   vibrate('end')
@@ -756,28 +909,8 @@ function showSessionEnd() {
   celebrationTimer = setTimeout(endCelebration, END_CELEBRATION_MS)
 }
 
-export function hasNewToIntroduce() {
-  const disabled = study.disabledSet(state.ustawienia.wylaczoneTalie)
-  return words.some((w) => {
-    if (study.isSkipped(state.pominiete, w.id)) return false
-    if (disabled.has(study.deckOfWord(w))) return false
-    const en = state.karty[study.cardKey(w.id, 'en')]
-    if (study.isNew(en)) return true
-    return state.ustawienia.mowienie && study.speakingUnlocked(en) && study.isNew(state.karty[study.cardKey(w.id, 'pl')])
-  })
-}
-
-export function addNewToday() {
-  closeMenu()
-  const today = study.todayState(state.dzis)
-  state.dzis = { ...today, dodatkoweNowe: today.dodatkoweNowe + study.EXTRA_NEW }
-  saveState()
-  startSession()
-  if (ui.screen !== 'card') toast('No new words to introduce.')
-}
-
-// The home screen (E): the whole deck bar with one number, three big buttons and the menu in the corner. It shows
-// after a session, after leaving study and when there is nothing to review.
+// The home screen: level, daily goal, streak, the 3000 words goal and the Play button, with the sitting summary
+// after study. It shows after a sitting, after leaving study and when there is nothing to play now.
 export function showHome(summary = null) {
   forgetUndo()
   session = null
@@ -788,9 +921,32 @@ export function showHome(summary = null) {
   const now = new Date()
   refreshCatchUp(now)
   const day = daySummary(now)
-  refreshAppBadge(day.toDo)
+  // The badge on the icon is only what waits now, not the new words, which never run out.
+  refreshAppBadge(day.due)
   const p = deckProgress()
-  showScreen('home', { summary, progress: p, hasCards: day.toDo > 0 })
+  showScreen('home', {
+    summary,
+    progress: p,
+    hasCards: day.toDo > 0,
+    laterToday: day.laterToday,
+    nextAt: day.nextAt,
+    catchUp: day.catchUp,
+    level: study.levelFromXp(state.expRazem),
+    goal: study.dailyGoal(state.historia, state.ustawienia, now),
+    streak: study.currentStreak(state.streak, now),
+  })
+  // With nothing to play now the screen says when cards come back. Learning cards can be played
+  // LEARN_AHEAD_MINUTES before their time, so the home screen refreshes itself then and "Play" does not stay grey
+  // after the time it promised (T1). Coming back to the app refreshes it too (onVisibilityChange).
+  clearTimeout(homeTimer)
+  if (day.toDo === 0 && day.nextAt) {
+    const playableAt = new Date(day.nextAt).getTime() - study.LEARN_AHEAD_MINUTES * 60000
+    homeTimer = setTimeout(refreshHome, Math.max(playableAt - now.getTime(), 0) + 1000)
+  }
+}
+
+function refreshHome() {
+  if (ui.screen === 'home' && !ui.celebrating) showHome(ui.data?.summary ?? null)
 }
 
 function showNoWords() {
@@ -1336,9 +1492,25 @@ export async function addWords() {
 
 // Global events
 
+// The round win does not stop touches (T3): the first swipe of the next round reaches the card, and the first touch
+// anywhere closes the win. Bigger wins (level, daily goal, milestone) stop touches and close with a tap (Win.svelte).
+export function onPointerDown() {
+  if (ui.win?.kind === 'round') skipWin()
+}
+
 // Keyboard shortcuts copy the four swipes: arrows in four directions, space reveals, `z` is "Already know".
 export function onKey(e) {
   if (e.target.closest?.('textarea, input')) return
+  // A bigger win over the screen takes the first key, so a key meant for it does not grade the card under it.
+  // The round win only closes, and the key works like the touch that goes through it.
+  if (ui.win) {
+    const round = ui.win.kind === 'round'
+    skipWin()
+    if (!round) {
+      e.preventDefault()
+      return
+    }
+  }
   if (e.key === 'Escape') {
     const somethingOpen = ui.tutorial || ui.menu || ui.guide || ui.addWords
     endCelebrations()
@@ -1369,12 +1541,13 @@ export function onKey(e) {
 export function onVisibilityChange() {
   if (document.visibilityState !== 'visible') {
     // The badge on the icon is set when leaving the app: the number of cards waiting for today.
-    if (words.length) refreshAppBadge(daySummary().toDo)
+    if (words.length) refreshAppBadge(daySummary().due)
     return
   }
   // A home screen app can hang in the background for days: a new day means a new day copy and a new session.
   storage.dailyCopy()
   refreshBar()
+  refreshHome()
   registration?.update().catch(() => {})
   checkOffline()
 }

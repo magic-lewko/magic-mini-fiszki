@@ -1,6 +1,6 @@
 <script>
   // Stats must be friendly (D): first short sentences and the heatmap, and the whole table of numbers only
-  // under "Details". No success percent and no points.
+  // under "Details". No success percent. Level and XP are on the home screen.
   import * as study from '../study.js'
   import { WEEKDAYS, count, formatDate, heatmapCaption } from '../text.js'
   import { daySummary, deckProgress, model } from '../app.svelte.js'
@@ -15,10 +15,10 @@
 
   function statSentences(state, stats, now) {
     const p = deckProgress()
-    const sentences = [`You know ${p.known} of ${p.total} words, ${p.solid} solid.`]
+    const sentences = [`You know ${p.known} of ${p.total} words, ${p.solid} solid. Goal: ${p.goal} words.`]
     const week = study.cardsThisWeek(state.historia, now)
     if (week) sentences.push(`This week ${count(week, 'card', 'cards')}.`)
-    // The daily goal has no bar of its own any more (D), but the setting stays and this is its only place.
+    // The daily goal has its ring on the home screen; here it is one sentence.
     const today = study.gradedToday(state.historia, now)
     const goal = state.ustawienia.celDzienny
     sentences.push(today >= goal ? `Daily goal done: ${count(today, 'card', 'cards')}.` : `Today ${today} of ${goal} cards.`)
@@ -77,7 +77,7 @@
     <Row name="In review" value={`${view.stats.reviewPercent.toLocaleString('en-GB')}% of the list`} />
     <Row name="Unlocked speaking cards" value={view.stats.speakingUnlocked} />
     <Row name="Due now" value={view.day.laterToday ? `${view.day.due} (+${view.day.laterToday} later today)` : view.day.due} />
-    <Row name="To do today" value={view.day.toDo} />
+    <Row name="Next round" value={count(view.day.toDo, 'card', 'cards')} />
     <Row name="Catch-up mode" value={view.day.catchUp ? 'yes' : 'no'} />
     <Row name="Streak" value={view.streak} />
     <Row name="Study days in the last 30" value={view.studyDays} />

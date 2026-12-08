@@ -12,8 +12,8 @@ export const CARD_STATES = ['nowa', 'nauka', 'powtorka', 'ponowna']
 // Production (PL -> EN) is the main direction for the goal "to speak", so there is no point in delaying it.
 export const SPEAKING_STABILITY_MIN = 4
 export const SPEAKING_STREAK_MIN = 2
-// Unlocked speaking cards have their own daily limit, separate from the new words limit.
-export const MAX_UNLOCKS_PER_DAY = 12
+// Unlocked speaking cards come at most this many per round, so a round stays a mix of both directions.
+export const MAX_SPEAKING_NEW_PER_ROUND = 5
 export const GAP_AFTER_MISTAKE = 4
 // Grades: 1 "Don't know", 2 "Almost", 3 "Know", 4 "Already know" (only for a new card).
 export const XP_PER_GRADE = { 1: 10, 2: 30, 3: 50, 4: 20 }
@@ -26,9 +26,17 @@ export const LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']
 export const NEW_PER_DAY_OPTIONS = [5, 8, 10, 15, 20, 30]
 // Daily review cap. 0 means "no limit". It applies to due cards, new cards have their own limit.
 export const REVIEW_CAP_OPTIONS = [40, 60, 100, 0]
+// The two options above and the session length are not in the settings any more (study goes in rounds without
+// a daily limit), but a saved value stays valid, so nothing in the save is dropped.
 export const SESSION_LENGTH_OPTIONS = [10, 15, 20]
-export const DAILY_GOAL_OPTIONS = [30, 60, 100, 150]
-export const EXTRA_NEW = 10
+export const DAILY_GOAL_OPTIONS = [30, 60, 100, 150, 200, 300]
+// Study goes in rounds of 10 cards with no daily limit: after each round a short win, then the next one by itself.
+// The user ends with the cross.
+export const ROUND_SIZE = 10
+// The main goal on the screen: the first 3000 words of the deck (A1-B1), enough to talk freely. The rest is a bonus.
+export const GOAL_WORDS = 3000
+// Known words that get a big celebration.
+export const MILESTONES = [50, 100, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000]
 // Saved setting values, kept as they are stored on the phone: none, length, first letter.
 export const HINT_LEVELS = ['brak', 'dlugosc', 'litera']
 // An EN card with stability of at least 21 days counts as mastered (a separate stat).
@@ -46,7 +54,8 @@ export const LIST_PAGE = 100
 
 // Catch-up mode after a break: it starts when the backlog is over 2x the cap and ends below the cap.
 export const CATCH_UP_FACTOR = 2
-export const CATCH_UP_MULTIPLIER = 1.5
+// `polowaDo` (half of the new words for three days after catch-up) stays in the save, but rounds have no daily
+// limit of new words to halve, so only the catch-up mode itself stops new words.
 export const HALF_NEW_DAYS = 3
 
 // Streak: one graded card keeps the day (the daily goal is separate and optional).
@@ -71,6 +80,14 @@ export const LEECH_POSTPONE_DAYS = 21
 // Combo: grades other than "Don't know" in a row within a session. Every fifth one flashes the screen edge.
 export const COMBO_EVERY = 5
 export const XP_PER_COMBO = 10
+// The combo multiplies the XP of a grade: x2 from 10 in a row, x3 from 20, x4 from 30.
+export const COMBO_STEP = 10
+export const MAX_MULTIPLIER = 4
+
+// Levels come from all XP ever earned (the saved field `exp`). Level L needs LEVEL_BASE_XP + LEVEL_STEP_XP * (L - 1)
+// to reach the next one: the first levels come every few minutes, later ones less often.
+export const LEVEL_BASE_XP = 400
+export const LEVEL_STEP_XP = 200
 
 // Habit anchor (implementation intention): an event cue, not a clock time.
 // Gollwitzer and Sheeran 2006 (d = 0.65 in 94 tests), Stawarz et al. 2015 (an event builds a habit
@@ -100,6 +117,8 @@ export const DEFAULT_SETTINGS = {
   samouczekGestow: false,
   // Names of decks turned off for study (H). Empty list by default, so nothing changes.
   wylaczoneTalie: [],
+  // Short sounds for grades, combo and wins (T3). On by default, a switch in the settings.
+  dzwieki: true,
 }
 
 // Anchor sentence. An empty anchor (or only spaces) gives an empty text, so the screen just does not draw it.
@@ -241,7 +260,7 @@ export function knownCard(card, key, now = new Date()) {
   return { ...card, stan: 'powtorka', krok: 0, termin: fuzzDue(key, due, now) }
 }
 
-// Progress of the whole deck: the only progress indicator in the app.
+// Progress of the whole deck and of the 3000 words goal.
 // The bar fill is known words (the EN card is not new), the lighter part inside is solid words
 // (stability of at least SOLID_DAYS days). Skipped words count too: knowledge stays knowledge,
 // and "Skip" only says there is no point in reviewing them.
@@ -258,13 +277,28 @@ export function deckProgress({ words, cards, disabledDecks }) {
     known += 1
     if (en.stabilnosc >= SOLID_DAYS) solid += 1
   }
+  // The goal is the first GOAL_WORDS words (or the whole deck when it is smaller), and known words above it are a bonus.
+  const goal = Math.min(GOAL_WORDS, total)
   return {
     known,
     solid,
     total,
     knownRatio: total ? known / total : 0,
     solidRatio: total ? solid / total : 0,
+    goal,
+    goalRatio: goal ? Math.min(known, goal) / goal : 0,
+    solidGoalRatio: goal ? Math.min(solid, goal) / goal : 0,
+    bonus: Math.max(0, known - goal),
+    nextMilestone: MILESTONES.find((m) => m > known && m <= total) ?? 0,
   }
+}
+
+// The biggest milestone passed between two counts of known words, or 0. One grade adds at most one known word,
+// but a backup or a restore can add more at once, and then only the biggest one is celebrated.
+export function milestoneReached(before, after) {
+  let reached = 0
+  for (const m of MILESTONES) if (before < m && after >= m) reached = m
+  return reached
 }
 
 // Answer time as a signal (C). Counted from revealing the card to the grade: 0-3 s fast, 3-8 s medium,
@@ -344,22 +378,8 @@ export function todayState(today, now = new Date()) {
   return { data: date, sekundy: 0, dodatkoweNowe: 0, powtorki: 0 }
 }
 
-// How many cards were introduced today (first grade), separately for both directions.
-export function newToday(cards, now = new Date()) {
-  const date = localDate(now)
-  const result = { en: 0, pl: 0 }
-  for (const [key, card] of Object.entries(cards)) {
-    if (!card.wprowadzono) continue
-    if (localDate(new Date(card.wprowadzono)) !== date) continue
-    if (key.endsWith('|pl')) result.pl += 1
-    else result.en += 1
-  }
-  return result
-}
-
 // Catch-up mode after a break (A2). It starts by itself when the backlog is over 2x the cap: then new words stop
-// and the review limit grows to 1.5x the cap. It ends when the backlog drops below the cap, and for three days
-// (counting the day it ends) lets in half of the new words. Without a cap the mode makes no sense and does not start.
+// until the backlog drops below the cap. Without a cap the mode makes no sense and does not start.
 export const EMPTY_CATCH_UP = { aktywne: 0, polowaDo: '' }
 
 export const withDefaultCatchUp = (c) => ({
@@ -377,34 +397,8 @@ export function nextCatchUp(previous, dueCount, settings, now = new Date()) {
   return { aktywne: 0, polowaDo: shiftDay(now, HALF_NEW_DAYS - 1) }
 }
 
-// 0 in catch-up mode, 0.5 for three days after it ends, 1 otherwise.
-export function newCardFactor(catchUp, now = new Date()) {
-  const c = withDefaultCatchUp(catchUp)
-  if (c.aktywne) return 0
-  if (c.polowaDo && localDate(now) <= c.polowaDo) return 0.5
-  return 1
-}
-
-// How many due cards can still be shown today. Cards over the cap move to the next days by themselves:
-// FSRS handles overdue cards, so nothing has to be recalculated.
-export function reviewBudget({ settings, today, now = new Date(), catchUp }) {
-  const cap = withDefaultSettings(settings).maksPowtorekDziennie
-  if (!(cap > 0)) return Infinity
-  const factor = withDefaultCatchUp(catchUp).aktywne ? CATCH_UP_MULTIPLIER : 1
-  return Math.max(0, Math.round(cap * factor) - (todayState(today, now).powtorki || 0))
-}
-
-function newCardLimits({ cards, settings, today, now, catchUp }) {
-  const s = withDefaultSettings(settings)
-  const day = todayState(today, now)
-  // "+10 new today" is a deliberate choice of the user, so the catch-up factor does not apply to it.
-  const limit = Math.round(s.noweDziennie * newCardFactor(catchUp, now)) + (day.dodatkoweNowe || 0)
-  const introduced = newToday(cards, now)
-  return {
-    en: Math.max(0, limit - introduced.en),
-    pl: s.mowienie ? Math.min(Math.max(0, limit - introduced.pl), Math.max(0, MAX_UNLOCKS_PER_DAY - introduced.pl)) : 0,
-  }
-}
+// The backlog safety: in catch-up mode rounds have only due cards, otherwise new words have no daily limit.
+export const newCardsAllowed = (catchUp) => !withDefaultCatchUp(catchUp).aktywne
 
 // A due date that cannot be read counts as overdue, so the card never gets stuck.
 const dueTime = (card) => Date.parse(card.termin) || 0
@@ -445,6 +439,28 @@ function dueCards({ words, cards, settings, now, skipped, disabledDecks, recall 
   return { learning: learning.sort(byUrgency), reviews: reviews.sort(byUrgency) }
 }
 
+// Learning ahead (like Anki): when nothing is due and no new card can come in, cards in their learning steps
+// (learning or relearning) due within this many minutes come back at once, the soonest first. Without it a word
+// graded a moment ago waited 1-10 minutes for its next step, the sitting ended, and the step came only the next day.
+export const LEARN_AHEAD_MINUTES = 20
+
+export function learnAheadCards({ words, cards, settings, now = new Date(), skipped, disabledDecks }) {
+  const s = withDefaultSettings(settings)
+  const ids = availableIds(words, skipped, disabledDecks)
+  const time = now.getTime()
+  const limit = time + LEARN_AHEAD_MINUTES * 60000
+  const list = []
+  for (const [key, card] of Object.entries(cards)) {
+    if (card.stan !== 'nauka' && card.stan !== 'ponowna') continue
+    const { id, direction } = splitKey(key)
+    if (!ids.has(id)) continue
+    if (direction === 'pl' && !s.mowienie) continue
+    const due = dueTime(card)
+    if (due > time && due <= limit) list.push({ key, due })
+  }
+  return list.sort((a, b) => a.due - b.due).map((item) => item.key)
+}
+
 export function dueCount({ words, cards, settings, now = new Date(), skipped, disabledDecks }) {
   const { learning, reviews } = dueCards({ words, cards, settings, now, skipped, disabledDecks })
   return learning.length + reviews.length
@@ -469,8 +485,9 @@ export function collidesNow({ collisions, id, cards, now = new Date(), days = IN
   return false
 }
 
-// Order: due learning and relearning, due reviews (most urgent first), new speaking cards, new EN cards.
-// Due cards are cut to the daily review budget, new cards to the new words limit.
+// One round. Order: due learning and relearning, due reviews (most urgent first), new speaking cards (at most
+// MAX_SPEAKING_NEW_PER_ROUND), new EN cards. There is no daily limit: the user decides how long to play, and only
+// the catch-up mode stops new words.
 export function buildSession({
   words,
   cards,
@@ -485,15 +502,13 @@ export function buildSession({
   recall,
 }) {
   const s = withDefaultSettings(settings)
-  const max = length ?? s.dlugoscSerii
+  const max = length ?? ROUND_SIZE
   const available = availableIds(words, skipped, disabledDecks)
   const { learning, reviews } = dueCards({ words, cards, settings: s, now, skipped, disabledDecks, recall })
-  const budget = reviewBudget({ settings: s, today, now, catchUp })
-  // The budget applies only to reviews. A card started today (learning or relearning) must be finishable today:
-  // otherwise the app says "all done for today" while it has overdue cards, and FSRS counts them tomorrow as a review
-  // after a day off instead of a step on the same day.
-  const result = [...learning, ...reviews.slice(0, Math.max(0, budget))].slice(0, max).map((item) => item.key)
-  const limits = newCardLimits({ cards, settings: s, today, now, catchUp })
+  // Everything that waits now comes before new words, so playing longer never leaves a debt behind.
+  const result = [...learning, ...reviews].slice(0, max).map((item) => item.key)
+  const allowed = newCardsAllowed(catchUp)
+  const limits = { en: allowed ? Infinity : 0, pl: allowed && s.mowienie ? MAX_SPEAKING_NEW_PER_ROUND : 0 }
   const addedNew = new Set()
 
   for (const w of words) {
@@ -518,45 +533,44 @@ export function buildSession({
     addedNew.add(w.id)
     limits.en -= 1
   }
+  if (!result.length) return learnAheadCards({ words, cards, settings: s, now, skipped, disabledDecks }).slice(0, max)
   return result
 }
 
-// For the choice screen, the session end screen and the menu. `toDo` is one number of cards for now (no split
-// into debt), `due` and the rest stay for the stats in the menu.
+// For the home screen, the icon badge and the menu. `due` is what waits now (the badge), `toDo` the cards of the next
+// round (0 means there is nothing to play now), `newAvailable` the new cards in that round.
 export function daySummary({ words, cards, settings, today, now = new Date(), skipped, disabledDecks, catchUp, collisions, recall }) {
   const s = withDefaultSettings(settings)
   const { learning, reviews } = dueCards({ words, cards, settings: s, now, skipped, disabledDecks })
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime()
   const ids = availableIds(words, skipped, disabledDecks)
   let laterToday = 0
+  // The soonest due date later today, so the home screen can say when cards come back instead of "tomorrow".
+  let next = Infinity
+  let nextAt = ''
   for (const [key, card] of Object.entries(cards)) {
     if (card.stan === 'nowa') continue
     const { id, direction } = splitKey(key)
     if (!ids.has(id) || (direction === 'pl' && !s.mowienie)) continue
     const due = dueTime(card)
-    if (due > now.getTime() && due < midnight) laterToday += 1
+    if (due > now.getTime() && due < midnight) {
+      laterToday += 1
+      if (due < next) {
+        next = due
+        nextAt = card.termin
+      }
+    }
   }
   const due = learning.length + reviews.length
-  const toDo = buildSession({
-    words,
-    cards,
-    settings: s,
-    today,
-    now,
-    length: Infinity,
-    skipped,
-    disabledDecks,
-    catchUp,
-    collisions,
-    recall,
-  }).length
-  // As in buildSession: the session has all learning cards and only as many reviews as fit in the budget.
-  const inSession = learning.length + Math.min(reviews.length, reviewBudget({ settings: s, today, now, catchUp }))
+  // buildSession also takes learning cards ahead when nothing else is left, so the home screen offers study
+  // instead of "come back tomorrow".
+  const round = buildSession({ words, cards, settings: s, today, now, skipped, disabledDecks, catchUp, collisions, recall })
   return {
     due,
     laterToday,
-    newAvailable: toDo - inSession,
-    toDo,
+    newAvailable: round.filter((key) => isNew(cards[key])).length,
+    toDo: round.length,
+    nextAt,
     catchUp: withDefaultCatchUp(catchUp).aktywne === 1,
   }
 }
@@ -696,6 +710,7 @@ export function statistics({ words, cards, skipped, disabledDecks }) {
 }
 
 // `training` marks a "Hard words" session: grades count to XP, combo and the daily goal, but do not change cards.
+// `queue`, `total`, `cleared` and `roundXp` are for the current round, the other counters for the whole sitting.
 export function newSession(keys, training = false) {
   return {
     queue: [...keys],
@@ -709,45 +724,77 @@ export function newSession(keys, training = false) {
     combo: 0,
     bonus: 0,
     training,
+    round: 1,
+    clearedBefore: 0,
+    graded: 0,
+    bestCombo: 0,
+    roundXp: 0,
+    gained: 0,
+    multiplierUp: false,
   }
 }
 
+// The next round of the same sitting: a new queue, the counters of the sitting stay. `clearedBefore` keeps the cards
+// cleared in earlier rounds, so the end screen counts the whole sitting.
+export function nextRound(session, keys) {
+  return {
+    ...session,
+    queue: [...keys],
+    total: keys.length,
+    cleared: 0,
+    clearedBefore: (session.clearedBefore || 0) + session.cleared,
+    round: (session.round || 1) + 1,
+    roundXp: 0,
+  }
+}
+
+export const clearedInSitting = (session) => (session.clearedBefore || 0) + session.cleared
+
 export const comboBonus = (combo) => (combo > 0 && combo % COMBO_EVERY === 0 ? XP_PER_COMBO : 0)
+
+export const comboMultiplier = (combo) => Math.min(1 + Math.floor(Math.max(Number(combo) || 0, 0) / COMBO_STEP), MAX_MULTIPLIER)
 
 export const currentCard = (session) => session.queue[0]
 
 export const sessionDone = (session) => session.queue.length === 0
 
-// "Don't know" puts the card back so that it returns as the fourth one, and resets the combo. When the session
-// does not have that many cards before it, the word leaves the session instead of coming back at once: the same word
-// right after a mistake is not a review, just copying the answer from short-term memory. FSRS gives it a due date in
-// a few minutes, so it comes back in the next reviews. Any other grade takes the card off the session and raises the
-// combo. `bonus` is the XP added for the combo at this very grade, so the UI knows when to flash.
-// `isNewWord` says this card comes into study for the first time: the `newWords` counter feeds the session end
-// screen ("what was added"). A card without an introduction date is new only at its first grade, so "Don't know"
-// will not count it twice.
+// "Don't know" puts the card back so that it returns as the fourth one, and resets the combo. When the round
+// does not have that many cards before it, the card leaves the round: the same word right after a mistake is not
+// a review, just copying the answer from short-term memory. FSRS gives it a due date in a minute, so a later round
+// of the same sitting brings it back (or the learning ahead, when nothing else is left). Any other grade takes the
+// card off the round, raises the combo and multiplies its XP by the combo multiplier. `bonus` is the XP added for
+// every fifth card in a row, `gained` all XP of this grade and `multiplierUp` says the multiplier grew right now,
+// so the UI knows when to celebrate. `isNewWord` says this card comes into study for the first time.
 export function afterGrade(session, grade, isNewWord = false) {
   const [card, ...rest] = session.queue
   if (card === undefined) return session
   const newWords = (session.newWords || 0) + (isNewWord ? 1 : 0)
+  const graded = (session.graded || 0) + 1
   if (grade === 1) {
     const gap = GAP_AFTER_MISTAKE - 1
     const comesBack = rest.length >= gap
     if (comesBack) rest.splice(gap, 0, card)
+    const gained = XP_PER_GRADE[1]
     return {
       ...session,
       queue: rest,
-      // A card that left the session is not cleared - it also leaves the progress bar total.
+      // A card that left the round is not cleared - it also leaves the progress bar total.
       total: comesBack ? session.total : Math.max(session.total - 1, session.cleared),
       dontKnow: session.dontKnow + 1,
       newWords,
-      xp: session.xp + XP_PER_GRADE[1],
+      graded,
+      xp: session.xp + gained,
+      roundXp: (session.roundXp || 0) + gained,
+      gained,
       combo: 0,
       bonus: 0,
+      multiplierUp: false,
     }
   }
   const combo = session.combo + 1
   const bonus = comboBonus(combo)
+  const multiplier = comboMultiplier(combo)
+  const gained = (XP_PER_GRADE[grade] ?? 0) * multiplier + bonus
   return {
     ...session,
     queue: rest,
@@ -755,11 +802,45 @@ export function afterGrade(session, grade, isNewWord = false) {
     know: grade === 2 ? session.know : session.know + 1,
     almost: grade === 2 ? session.almost + 1 : session.almost,
     newWords,
-    xp: session.xp + (XP_PER_GRADE[grade] ?? 0) + bonus,
+    graded,
+    xp: session.xp + gained,
+    roundXp: (session.roundXp || 0) + gained,
+    gained,
     combo,
+    bestCombo: Math.max(session.bestCombo || 0, combo),
     bonus,
+    multiplierUp: multiplier > comboMultiplier(session.combo),
   }
 }
+
+// Level from the total XP: { level, into (XP inside the level), needed (XP of the whole level), ratio }.
+// A save can hold any number (an edited backup), so the level comes from a formula, not from a loop over levels,
+// and XP above MAX_LEVEL_XP counts as MAX_LEVEL_XP (whole numbers stay exact below it).
+export const MAX_LEVEL_XP = 1e15
+const xpForLevels = (n) => LEVEL_BASE_XP * n + (LEVEL_STEP_XP * n * (n - 1)) / 2
+
+export function levelFromXp(xp) {
+  const total = Math.min(Math.max(0, Math.floor(Number(xp) || 0)), MAX_LEVEL_XP)
+  // Finished levels n solve LEVEL_STEP_XP/2 * n^2 + (LEVEL_BASE_XP - LEVEL_STEP_XP/2) * n = total.
+  const a = LEVEL_STEP_XP / 2
+  const b = LEVEL_BASE_XP - a
+  let done = Math.max(0, Math.floor((-b + Math.sqrt(b * b + 4 * a * total)) / (2 * a)))
+  // Rounding of the square root can be one level off either way.
+  if (xpForLevels(done + 1) <= total) done += 1
+  else if (done > 0 && xpForLevels(done) > total) done -= 1
+  const needed = LEVEL_BASE_XP + LEVEL_STEP_XP * done
+  const into = total - xpForLevels(done)
+  return { level: done + 1, into, needed, ratio: into / needed }
+}
+
+// The daily goal in cards (`celDzienny`): today's grades against the goal.
+export function dailyGoal(history, settings, now = new Date()) {
+  const goal = withDefaultSettings(settings).celDzienny
+  const done = gradedToday(history, now)
+  return { goal, done, ratio: goal > 0 ? Math.min(done / goal, 1) : 0, reached: goal > 0 && done >= goal }
+}
+
+export const xpToday = (history, now = new Date()) => history?.[localDate(now)]?.exp || 0
 
 export const sessionProgress = (session) => (session.total ? session.cleared / session.total : 1)
 

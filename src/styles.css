@@ -1,21 +1,25 @@
-/* Palette and tokens v3. Contrasts counted by WCAG 2.1 on the #121212 background:
-   text 16.8:1, muted 7.3:1 (6.1:1 on surface-2), know 6.9:1, almost 8.3:1, dont-know 6.8:1,
-   info 8.1:1. The status set comes from a color-blind safe palette (Wong 2011, Nature Methods),
-   with brightness raised for a dark background. Text on grade buttons is black, not white: white on
-   vermilion would give only 3.9:1. */
+/* Palette and tokens v4 (T3): a game look - a deep violet background with light, bright status colors.
+   Contrasts by WCAG 2.1 on the card surface #1d1736: text 16.5:1, muted 8.3:1, know 11:1, almost 11.5:1,
+   dont-know 6.6:1, xp 12.6:1. Status is never color alone: every grade also has its sign and direction.
+   The Play button has white bold 19 px text (large text, 3:1 needed) on a violet to pink gradient (5.7:1 to 3.9:1). */
 :root {
   color-scheme: dark;
-  --bg: #121212;
-  --surface: #1a1a1f;
-  --surface-2: #23232b;
-  --line: #2e2e38;
-  --text: #f2f2f5;
-  --muted: #a1a1ad;
-  --know: #00b383;
-  --almost: #e69f00;
-  --dont-know: #ff6f3c;
-  --info: #56b4e9;
+  --bg: #0f0b1f;
+  --surface: #1d1736;
+  --surface-2: #2a2250;
+  --line: #3b3268;
+  --text: #f7f5ff;
+  --muted: #b9b2d8;
+  --know: #34e3a4;
+  --almost: #ffc83d;
+  --dont-know: #ff6f61;
+  --info: #5cc8ff;
+  --xp: #ffd84d;
+  --combo: #ff5ca8;
+  --level: #a98bff;
   --on-accent: #0b0b0d;
+  --play: linear-gradient(135deg, #7c4dff 0%, #e83e8c 100%);
+  --gold: linear-gradient(135deg, #ffe27a 0%, #ffb02e 100%);
   --margin: 14px;
 
   /* Times and curves. Sources: Material Design (transitions 200-300 ms), Nielsen (100 ms is the limit
@@ -47,6 +51,14 @@ body {
   overscroll-behavior: none;
   background: var(--bg);
   color: var(--text);
+}
+
+/* Two soft color glows behind everything, so the dark background is not flat. */
+body {
+  background:
+    radial-gradient(120% 70% at 0% -10%, rgba(124, 77, 255, 0.32) 0%, transparent 60%),
+    radial-gradient(90% 60% at 110% 105%, rgba(232, 62, 140, 0.22) 0%, transparent 60%),
+    var(--bg);
 }
 
 /* The whole page is stuck to the screen: no scrolling, no rubber band and no selection. `touch-action: manipulation`
@@ -159,7 +171,7 @@ p {
 }
 
 .bar-known {
-  background: var(--know);
+  background: linear-gradient(90deg, var(--level), var(--know));
 }
 
 .bar-solid {
@@ -223,7 +235,8 @@ p {
   padding: 44px 22px;
   border: 1px solid var(--line);
   border-radius: 26px;
-  background: var(--surface);
+  background: linear-gradient(165deg, #261e48 0%, var(--surface) 55%, #171230 100%);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   text-align: center;
   overflow: hidden;
   touch-action: none;
@@ -300,16 +313,19 @@ p {
 
 .grade-button.yes {
   border-color: var(--know);
+  background: rgba(52, 227, 164, 0.12);
   color: var(--know);
 }
 
 .grade-button.no {
   border-color: var(--dont-know);
+  background: rgba(255, 111, 97, 0.12);
   color: var(--dont-know);
 }
 
 .grade-button.almost {
   border-color: var(--almost);
+  background: rgba(255, 200, 61, 0.1);
   color: var(--almost);
 }
 
@@ -919,11 +935,7 @@ p {
 }
 
 
-/* The home screen (E): the whole deck bar with one number, three big buttons and the menu in the corner. */
-
-.screen.home {
-  gap: 18px;
-}
+/* The home screen: its own styles are at the end of the file (T2, T3). */
 
 .deck-summary {
   width: 100%;
@@ -950,7 +962,7 @@ p {
 }
 
 .deck-track .known {
-  background: var(--know);
+  background: linear-gradient(90deg, var(--level), var(--know));
 }
 
 .deck-track .solid {
@@ -968,21 +980,6 @@ p {
   width: 100%;
   display: grid;
   gap: 10px;
-}
-
-/* "Reviews" with the "+10" button next to it: it counts as one row, so the grid below stays untouched. */
-.home-row {
-  display: flex;
-  gap: 10px;
-}
-
-.home-row .button {
-  flex: 1;
-}
-
-.home-row .add-more {
-  flex: none;
-  padding: 0 20px;
 }
 
 /* The session end screen (D): at most three numbers and the same buttons as on the home screen. */
@@ -1191,6 +1188,28 @@ p {
   border-color: var(--know);
   background: var(--know);
   color: var(--on-accent);
+}
+
+/* Play: the main button of the app, a gradient with a slow glow, so it calls to a new round. */
+.button.play {
+  border: 0;
+  background: var(--play);
+  color: #fff;
+  /* The home screen scrolls, so it cuts anything wider than its 4 px padding: the blur is at most 4 px more than
+     the negative spread, and the glow shows only under the button. */
+  box-shadow: 0 16px 22px -18px rgba(124, 77, 255, 0.95);
+  animation: play-glow 2.4s ease-in-out infinite;
+}
+
+.button.play:disabled {
+  animation: none;
+  box-shadow: none;
+}
+
+@keyframes play-glow {
+  50% {
+    box-shadow: 0 18px 22px -18px rgba(232, 62, 140, 1);
+  }
 }
 
 .button.small {
@@ -1881,5 +1900,705 @@ p {
 @keyframes no-motion {
   to {
     opacity: 1;
+  }
+}
+
+/* ===== Game feedback (T3): the bar over the card, XP floaters, bursts, wins and the new home screen ===== */
+
+/* During study the header is the HUD, and the hidden goal bar takes no space. */
+#app.studying .deck-progress {
+  position: absolute;
+  width: 0;
+}
+
+.hud {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.hud-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hud-spacer {
+  flex: 1;
+}
+
+.hud-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(29, 23, 54, 0.85);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hud-level {
+  padding-left: 4px;
+  color: var(--level);
+}
+
+.hud-level-ring {
+  width: 20px;
+  height: 20px;
+  transform: rotate(-90deg);
+}
+
+.ring-track {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 3;
+}
+
+.ring-fill {
+  fill: none;
+  stroke: var(--level);
+  stroke-width: 3;
+  stroke-linecap: round;
+  transition: stroke-dasharray 500ms var(--ease-celebrate);
+}
+
+.hud-goal.done {
+  border-color: var(--know);
+  color: var(--know);
+}
+
+.hud-combo {
+  color: var(--muted);
+  transition: border-color 200ms, color 200ms, box-shadow 200ms;
+}
+
+.hud-combo-count {
+  display: inline-block;
+  min-width: 1ch;
+  color: var(--text);
+  animation: pop 260ms var(--ease-celebrate);
+}
+
+.hud-combo-label {
+  font-weight: 600;
+}
+
+.hud-combo.on {
+  border-color: var(--combo);
+  color: var(--combo);
+}
+
+.hud-combo.on .hud-combo-count {
+  color: var(--combo);
+}
+
+.hud-multiplier {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--combo);
+  color: #fff;
+  font-size: 12px;
+}
+
+.hud-combo.x3 .hud-multiplier {
+  background: linear-gradient(135deg, var(--combo), #ff8a3d);
+}
+
+.hud-combo.x4 .hud-multiplier {
+  background: var(--gold);
+  color: var(--on-accent);
+}
+
+.hud-combo.x2,
+.hud-combo.x3,
+.hud-combo.x4 {
+  box-shadow: 0 0 14px rgba(255, 92, 168, 0.45);
+}
+
+.hud-xp {
+  border-color: rgba(255, 216, 77, 0.5);
+  color: var(--xp);
+}
+
+.hud-xp-value {
+  display: inline-block;
+  animation: pop 260ms var(--ease-celebrate);
+}
+
+@keyframes pop {
+  from {
+    transform: scale(1.45);
+  }
+}
+
+/* The round in steps: each cleared card lights one up, with the round number before them. */
+.round-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hud-round {
+  flex: none;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.round-track {
+  flex: 1;
+  display: flex;
+  gap: 4px;
+  height: 7px;
+}
+
+.round-track i {
+  flex: 1;
+  border-radius: 999px;
+  background: var(--line);
+  transition: background 220ms ease-out, box-shadow 220ms ease-out;
+}
+
+.round-track i.filled {
+  background: linear-gradient(90deg, var(--level), var(--know));
+  box-shadow: 0 0 8px rgba(52, 227, 164, 0.55);
+}
+
+/* While a win is on the screen, the XP texts under it would show through, so they hide. */
+body:has(.win) .floaters {
+  visibility: hidden;
+}
+
+/* "+50 XP" rising from the middle of the card. */
+.floaters {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 32%;
+  z-index: 8;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+
+.floater {
+  grid-area: 1 / 1;
+  font-size: 26px;
+  font-weight: 900;
+  color: var(--xp);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+  animation: float-up 900ms var(--ease-celebrate) forwards;
+}
+
+.floater.no {
+  color: var(--dont-know);
+}
+
+.floater.almost {
+  color: var(--almost);
+}
+
+.floater.big {
+  margin-top: 40px;
+  font-size: 34px;
+  background: linear-gradient(90deg, #ff5ca8, #ffd84d);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation-name: float-up-big;
+}
+
+@keyframes float-up {
+  0% {
+    transform: translateY(10px) scale(0.7);
+    opacity: 0;
+  }
+  20% {
+    transform: translateY(0) scale(1.1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-70px) scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes float-up-big {
+  0% {
+    transform: scale(0.4) rotate(-8deg);
+    opacity: 0;
+  }
+  25% {
+    transform: scale(1.25) rotate(3deg);
+    opacity: 1;
+  }
+  70% {
+    transform: scale(1) rotate(0);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-40px);
+    opacity: 0;
+  }
+}
+
+/* A burst of ten sparks from the middle of the card in the grade color. */
+.burst {
+  position: absolute;
+  left: 50%;
+  top: 45%;
+  z-index: 7;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.burst i {
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--know);
+  box-shadow: 0 0 10px currentColor;
+  opacity: 0;
+  transform: rotate(var(--angle)) translateY(0);
+}
+
+.burst.burst-no i {
+  background: var(--dont-know);
+}
+
+.burst.burst-almost i {
+  background: var(--almost);
+}
+
+.burst.go i {
+  animation: spark 520ms var(--ease-celebrate);
+}
+
+@keyframes spark {
+  0% {
+    opacity: 1;
+    transform: rotate(var(--angle)) translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--angle)) translateY(-130px) scale(0.3);
+  }
+}
+
+/* A win over the whole screen. A tap anywhere closes it. */
+.win {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 45%, rgba(124, 77, 255, 0.35), rgba(15, 11, 31, 0.82) 70%);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  animation: fade 160ms ease-out;
+  overflow: hidden;
+}
+
+/* The round win lets touches through to the card, so a fast swipe is not lost (onPointerDown closes it). */
+.win-round {
+  background: radial-gradient(circle at 50% 45%, rgba(52, 227, 164, 0.22), rgba(15, 11, 31, 0.6) 70%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  pointer-events: none;
+}
+
+.win-body {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 24px;
+  text-align: center;
+  animation: win-in 520ms var(--ease-celebrate);
+}
+
+.win-badge {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  background: var(--gold);
+  color: var(--on-accent);
+  font-size: 44px;
+  font-weight: 900;
+  box-shadow: 0 0 0 6px rgba(255, 216, 77, 0.25), 0 0 50px rgba(255, 216, 77, 0.6);
+  animation: badge-spin 900ms var(--ease-celebrate);
+}
+
+.win-title {
+  font-size: 40px;
+  font-weight: 900;
+  line-height: 1.1;
+  background: linear-gradient(90deg, #ffd84d, #ff5ca8 55%, #a98bff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.win-round .win-title {
+  font-size: 30px;
+  background: linear-gradient(90deg, var(--know), #5cc8ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.win-line {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--xp);
+}
+
+@keyframes win-in {
+  0% {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+@keyframes badge-spin {
+  from {
+    transform: rotate(-200deg) scale(0.2);
+  }
+}
+
+.confetti {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.confetti i {
+  position: absolute;
+  top: -20px;
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: confetti-fall 1200ms ease-in forwards;
+}
+
+.confetti i.wide {
+  width: 12px;
+  height: 8px;
+}
+
+@keyframes confetti-fall {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0);
+  }
+  100% {
+    opacity: 0.9;
+    transform: translate(var(--drift), 105vh) rotate(var(--turn));
+  }
+}
+
+/* The home screen (T2, T3) */
+
+.screen.home {
+  gap: 10px;
+}
+
+.player {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: linear-gradient(135deg, rgba(124, 77, 255, 0.22), rgba(29, 23, 54, 0.9));
+  text-align: left;
+}
+
+.level-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--gold);
+  color: var(--on-accent);
+  font-size: 24px;
+  font-weight: 900;
+  box-shadow: 0 0 22px rgba(255, 216, 77, 0.35);
+}
+
+.player-info {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.player-title {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.xp-track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.xp-track i {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--gold);
+  transform-origin: left;
+  transition: transform 700ms var(--ease-celebrate);
+}
+
+.player-xp {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--xp);
+  font-variant-numeric: tabular-nums;
+}
+
+.home-tiles {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  text-align: left;
+}
+
+.tile-text {
+  display: grid;
+  line-height: 1.15;
+}
+
+.tile-text b {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tile-text span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.goal-ring {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  transform: rotate(-90deg);
+}
+
+.goal-ring .ring-track,
+.goal-ring .ring-fill {
+  stroke-width: 6;
+}
+
+.goal-ring .ring-fill {
+  stroke: var(--know);
+}
+
+.goal-tile.done {
+  border-color: var(--know);
+  box-shadow: 0 0 18px rgba(52, 227, 164, 0.3);
+}
+
+.flame {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  fill: var(--line);
+}
+
+.streak-tile.on .flame {
+  fill: #ff8a3d;
+  filter: drop-shadow(0 0 8px rgba(255, 138, 61, 0.6));
+}
+
+.goal-card {
+  width: 100%;
+  display: grid;
+  gap: 6px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface);
+  text-align: left;
+}
+
+.goal-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.goal-count {
+  font-size: 26px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-label {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.goal-track {
+  height: 12px;
+}
+
+.goal-line {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.session-end {
+  gap: 8px;
+}
+
+.end-title {
+  font-size: 22px;
+  font-weight: 900;
+  background: linear-gradient(90deg, #ffd84d, #ff5ca8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.end-stats {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.end-stat {
+  display: grid;
+  gap: 2px;
+  padding: 8px 2px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  line-height: 1.1;
+}
+
+.end-stat b {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.end-stat span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.end-xp b {
+  color: var(--xp);
+}
+
+.end-combo b {
+  color: var(--combo);
+}
+
+.end-new b {
+  color: var(--know);
+}
+
+.screen.celebrating .player,
+.screen.celebrating .home-tiles,
+.screen.celebrating .goal-card,
+.screen.celebrating .end-stat {
+  animation: block-enter var(--time-end) var(--ease-celebrate) both;
+}
+
+.screen.celebrating .home-tiles {
+  animation-delay: 60ms;
+}
+
+.screen.celebrating .goal-card {
+  animation-delay: 120ms;
+}
+
+.screen.celebrating .end-stat:nth-child(2) {
+  animation-delay: 160ms;
+}
+
+.screen.celebrating .end-stat:nth-child(3) {
+  animation-delay: 220ms;
+}
+
+.screen.celebrating .end-stat:nth-child(4) {
+  animation-delay: 280ms;
+}
+
+.screen.celebrating .end-stat:nth-child(5) {
+  animation-delay: 340ms;
+}
+
+/* Reduced motion: colors, numbers and sounds stay, movement goes. Wins and floaters only fade. */
+@media (prefers-reduced-motion: reduce) {
+  .confetti,
+  .burst {
+    display: none;
+  }
+  .floater,
+  .floater.big {
+    animation: fade 900ms linear reverse forwards;
+  }
+  .win,
+  .win-body,
+  .win-badge,
+  .hud-combo-count,
+  .hud-xp-value {
+    animation-name: fade;
+    animation-duration: 80ms;
+  }
+  .button.play {
+    animation: none;
+  }
+  .screen.celebrating .player,
+  .screen.celebrating .home-tiles,
+  .screen.celebrating .goal-card,
+  .screen.celebrating .end-stat {
+    animation-name: fade;
+    animation-duration: 80ms;
+    animation-delay: 0ms;
   }
 }

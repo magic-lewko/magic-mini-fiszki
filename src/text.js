@@ -16,6 +16,16 @@ export const FLY_OUT_NO_MOTION_MS = 80
 // A short note after a grade lowered by time, and a flash on the edge at every fifth correct card.
 export const NOTE_MS = 900
 export const FLASH_MS = 300
+// "+50 XP" rising from the card after a grade (T3).
+export const FLOATER_MS = 900
+// Wins over the screen (T3): how long each stays (a tap ends it sooner) and its sound. A round is short, so it does
+// not break the flow; a level, the daily goal and a milestone are rarer, so they get more time.
+export const WINS = {
+  round: { ms: 1100, sound: 'round' },
+  goal: { ms: 1700, sound: 'goal' },
+  level: { ms: 1900, sound: 'level' },
+  milestone: { ms: 2200, sound: 'milestone' },
+}
 
 // Three status channels: color (class), sign and fly-out direction of the card. Color alone is not enough (WCAG 1.4.1,
 // about 8% of men have a color vision deficiency).
@@ -51,8 +61,8 @@ export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 // because the app does not download anything from the network.
 export const STUDY_RULES = [
   [
-    'Every day for 15 minutes, not two hours on Sunday.',
-    'Study spread over time gives three times more than the same in one sitting. The limit is 30 minutes, after that you hurt yourself, not your progress.',
+    'Every day, even a short sitting, beats one long sitting on Sunday.',
+    'Study spread over days gives much more than the same work in one go. Play as long as you like, but come back tomorrow: the app gives you due words first, so a long day never leaves a debt.',
   ],
   [
     'New words in the evening, due words in the morning.',
@@ -90,6 +100,17 @@ export const plural = (n, one, many) => (n === 1 ? one : many)
 export const count = (n, one, many) => `${n} ${plural(n, one, many)}`
 
 export const skippedCardsText = (n) => `Skipped ${count(n, 'broken card', 'broken cards')}`
+
+// A local clock time as "19:40".
+export const clockTime = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+
+// The home screen when nothing is waiting now. "Come back tomorrow" only when it is true: cards that come back
+// later today get the time of the first one.
+export function doneForNowText(laterToday, nextAt) {
+  if (!laterToday || !nextAt) return 'All done for today. Come back tomorrow.'
+  const first = laterToday > 1 ? `, the first at ${clockTime(nextAt)}` : ` at ${clockTime(nextAt)}`
+  return `All done for now. ${count(laterToday, 'card comes', 'cards come')} back later today${first}.`
+}
 
 // Time on the result screen: m:ss, without a sentence.
 export function formatTime(seconds) {

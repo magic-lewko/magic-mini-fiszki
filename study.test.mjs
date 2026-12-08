@@ -58,46 +58,32 @@ test('cards of words outside the list stay in memory, but do not go into the ses
   assert.deepEqual(s.buildSession({ words: words('x'), cards, settings: {}, today: null, now }), ['x|en'])
 })
 
-test('daily new limit counted by local date, separately for EN and PL', () => {
+test('T2: a round has no daily limit of new words', () => {
   const list = words(...Array.from({ length: 40 }, (_, i) => `s${i}`))
-  const evening = new Date(2026, 8, 14, 23, 50)
+  const now = new Date(2026, 8, 15, 12, 0)
   const cards = {}
-  for (let i = 0; i < 10; i++) {
-    cards[`s${i}|en`] = card('nauka', minutes(evening, 7 * 1440), { wprowadzono: evening.toISOString() })
+  // 30 words introduced today already, far over the old limit of 10 a day.
+  for (let i = 0; i < 30; i++) {
+    cards[`s${i}|en`] = card('powtorka', minutes(now, 7 * 1440), { stabilnosc: 2, wprowadzono: now.toISOString() })
   }
-  // 23:50 and 00:10 in Poland are the same UTC day, but two different local days.
-  assert.equal(evening.toISOString().slice(0, 10), new Date(2026, 8, 15, 0, 10).toISOString().slice(0, 10))
-
-  const settings = { noweDziennie: 10, dlugoscSerii: 20 }
-  const sameDay = s.buildSession({ words: list, cards, settings, today: null, now: new Date(2026, 8, 14, 23, 55) })
-  assert.deepEqual(sameDay, [])
-
-  const afterMidnight = s.buildSession({ words: list, cards, settings, today: null, now: new Date(2026, 8, 15, 0, 10) })
-  assert.equal(afterMidnight.length, 10)
-  assert.equal(afterMidnight[0], 's10|en')
-
-  const today = { data: '2026-09-14', sekundy: 0, dodatkoweNowe: 10 }
-  const withExtra = s.buildSession({ words: list, cards, settings, today, now: new Date(2026, 8, 14, 23, 55) })
-  assert.equal(withExtra.length, 10)
-  // extra new cards from yesterday do not move to the new day
-  const nextDay = s.buildSession({ words: list, cards, settings, today, now: new Date(2026, 8, 15, 0, 10) })
-  assert.equal(nextDay.length, 10)
-
-  assert.deepEqual(s.newToday(cards, new Date(2026, 8, 14, 23, 59)), { en: 10, pl: 0 })
-  assert.deepEqual(s.newToday(cards, new Date(2026, 8, 15, 0, 1)), { en: 0, pl: 0 })
+  const round = s.buildSession({ words: list, cards, settings: { noweDziennie: 10, mowienie: false }, today: null, now })
+  assert.equal(s.ROUND_SIZE, 10)
+  assert.deepEqual(round, Array.from({ length: 10 }, (_, i) => `s${30 + i}|en`))
 })
 
-test('the speaking limit is separate from the EN limit', () => {
+test('T2: a round has at most 5 new speaking cards, the rest are new words', () => {
   const now = new Date(2026, 8, 15, 12, 0)
-  const list = words('a', 'b', 'c', 'd')
-  const cards = {
-    'a|en': card('powtorka', minutes(now, 3000), { stabilnosc: 9 }),
-    'b|en': card('powtorka', minutes(now, 3000), { stabilnosc: 9 }),
-    'a|pl': card('nauka', minutes(now, 3000), { wprowadzono: now.toISOString() }),
-  }
-  const session = s.buildSession({ words: list, cards, settings: { noweDziennie: 1 }, today: null, now })
-  // the PL limit (1) is used up by a|pl, the EN limit (1) is free
-  assert.deepEqual(session, ['c|en'])
+  const list = words(...Array.from({ length: 20 }, (_, i) => `s${i}`))
+  const cards = {}
+  // Eight words with an unlocked speaking card that was never shown.
+  for (let i = 0; i < 8; i++) cards[`s${i}|en`] = card('powtorka', minutes(now, 3000), { stabilnosc: 9 })
+  const round = s.buildSession({ words: list, cards, settings: {}, today: null, now })
+  assert.equal(s.MAX_SPEAKING_NEW_PER_ROUND, 5)
+  assert.deepEqual(round, ['s0|pl', 's1|pl', 's2|pl', 's3|pl', 's4|pl', 's8|en', 's9|en', 's10|en', 's11|en', 's12|en'])
+  // The next round brings the speaking cards that did not fit.
+  for (const key of round) cards[key] = card('nauka', minutes(now, 60), { wprowadzono: now.toISOString() })
+  const next = s.buildSession({ words: list, cards, settings: {}, today: null, now })
+  assert.deepEqual(next.slice(0, 3), ['s5|pl', 's6|pl', 's7|pl'])
 })
 
 test("don't know puts the card back as the fourth, and with no room for the gap the card leaves the session", () => {
@@ -170,22 +156,6 @@ test('unlocking the speaking card: stability 4 or two Know grades in a row', () 
   const later = minutes(now, 20)
   assert.deepEqual(s.buildSession({ words: list, cards: { 'x|en': alreadyKnow }, settings: {}, today: null, now: later }), ['x|pl', 'y|en'])
   assert.deepEqual(s.buildSession({ words: list, cards: { 'x|en': know }, settings: {}, today: null, now: later }), ['x|pl', 'y|en'])
-})
-
-test('limit of speaking unlocks: 12 per day, separate from the new words limit', () => {
-  const now = new Date(2026, 8, 15, 12, 0)
-  const list = words(...Array.from({ length: 40 }, (_, i) => `s${i}`))
-  const cards = {}
-  for (const w of list) cards[`${w.id}|en`] = card('powtorka', minutes(now, 5000), { stabilnosc: 9 })
-  const session = s.buildSession({ words: list, cards, settings: { noweDziennie: 30 }, today: null, now, length: Infinity })
-  assert.equal(s.MAX_UNLOCKS_PER_DAY, 12)
-  assert.equal(session.filter((k) => k.endsWith('|pl')).length, s.MAX_UNLOCKS_PER_DAY)
-  assert.equal(session.length, s.MAX_UNLOCKS_PER_DAY, 'all EN cards are already in review, so there are no new EN cards')
-
-  // Unlocks from today use up the limit.
-  for (let i = 0; i < 10; i++) cards[`s${i}|pl`] = card('nauka', minutes(now, 30), { wprowadzono: now.toISOString() })
-  const rest = s.buildSession({ words: list, cards, settings: { noweDziennie: 30 }, today: null, now, length: Infinity })
-  assert.equal(rest.filter((k) => k.endsWith('|pl') && !cards[k]).length, 2)
 })
 
 test('study time is only a stat and does not move to the next day', () => {
@@ -352,7 +322,7 @@ test('stats per deck and level, day summary', () => {
   assert.equal(stats.speakingUnlocked, 1)
 
   const day = s.daySummary({ words: list, cards, settings: {}, today: null, now })
-  assert.deepEqual(day, { due: 1, laterToday: 1, newAvailable: 2, toDo: 3, catchUp: false })
+  assert.deepEqual(day, { due: 1, laterToday: 1, newAvailable: 2, toDo: 3, nextAt: cards['c|en'].termin, catchUp: false })
 })
 
 test('whole deck bar: known, solid and fractions to draw', () => {
@@ -382,6 +352,11 @@ test('whole deck bar: known, solid and fractions to draw', () => {
     total: 0,
     knownRatio: 0,
     solidRatio: 0,
+    goal: 0,
+    goalRatio: 0,
+    solidGoalRatio: 0,
+    bonus: 0,
+    nextMilestone: 0,
   })
 
   // A card after "Already know" has stability of about 8 days, so it does not raise the solid bar.
@@ -921,34 +896,25 @@ test('"Already know" gives one check in about 45 days', () => {
 
 // Review cap, order by urgency and catch-up mode (A1, A2)
 
-test('daily review cap: the rest moves to the next days, new words are not affected', () => {
+test('T2: a round takes every due card first, with no daily review cap, and new words after them', () => {
   const now = new Date(2026, 8, 15, 12, 0)
   const list = words(...Array.from({ length: 200 }, (_, i) => `s${i}`))
   const cards = {}
-  for (let i = 0; i < 150; i++) {
-    cards[`s${i}|en`] = card('powtorka', minutes(now, -60 - i), { stabilnosc: 10 + i })
-  }
-  const settings = { noweDziennie: 10, maksPowtorekDziennie: 40, mowienie: false }
-  const all = s.buildSession({ words: list, cards, settings, today: null, now, length: Infinity, recall })
-  assert.equal(all.filter((k) => cards[k]).length, 40, 'due cards cut to the cap')
-  assert.equal(all.filter((k) => !cards[k]).length, 10, 'new words have their own limit')
-
-  // Cards done today use up the budget.
-  const today = { data: '2026-09-15', sekundy: 0, dodatkoweNowe: 0, powtorki: 35 }
-  assert.equal(s.reviewBudget({ settings, today, now }), 5)
-  const rest = s.buildSession({ words: list, cards, settings, today, now, length: Infinity, recall })
-  assert.equal(rest.filter((k) => cards[k]).length, 5)
-  assert.equal(rest.filter((k) => !cards[k]).length, 10, 'the cap does not apply to new words')
-
-  // After the cap is used up only new cards stay, and the rest waits for tomorrow.
-  const usedUp = { data: '2026-09-15', sekundy: 0, dodatkoweNowe: 0, powtorki: 100 }
-  assert.equal(s.reviewBudget({ settings, today: usedUp, now }), 0)
-  assert.equal(s.buildSession({ words: list, cards, settings, today: usedUp, now, length: Infinity, recall }).length, 10)
-
-  // "no limit" (0) removes the cap.
-  const noLimit = { ...settings, maksPowtorekDziennie: 0 }
-  assert.equal(s.reviewBudget({ settings: noLimit, today: usedUp, now }), Infinity)
-  assert.equal(s.buildSession({ words: list, cards, settings: noLimit, today: usedUp, now, length: Infinity, recall }).length, 160)
+  for (let i = 0; i < 15; i++) cards[`s${i}|en`] = card('powtorka', minutes(now, -60 - i), { stabilnosc: 10 + i })
+  // Even with 100 reviews already done today and a cap of 40 the due cards still come.
+  const settings = { maksPowtorekDziennie: 40, mowienie: false }
+  const today = { data: '2026-09-15', sekundy: 0, dodatkoweNowe: 0, powtorki: 100 }
+  const first = s.buildSession({ words: list, cards, settings, today, now, recall })
+  assert.equal(first.length, s.ROUND_SIZE)
+  assert.ok(first.every((k) => cards[k]), 'the first round is only due cards')
+  for (const key of first) cards[key] = card('powtorka', minutes(now, 5 * 1440), { stabilnosc: 20 })
+  const second = s.buildSession({ words: list, cards, settings, today, now, recall })
+  assert.equal(second.filter((k) => cards[k]).length, 5, 'the five due cards left')
+  assert.deepEqual(
+    second.filter((k) => !cards[k]),
+    ['s15|en', 's16|en', 's17|en', 's18|en', 's19|en'],
+    'new words fill the round after the due cards',
+  )
 })
 
 test('due cards in order of urgency, not due date', () => {
@@ -972,45 +938,37 @@ test('due cards in order of urgency, not due date', () => {
   assert.equal(s.urgency({ stabilnosc: 0, ostatnio: '' }, now, recall), 0, 'a card without history is the most urgent')
 })
 
-test('catch-up mode: start, end and 50% new cards for 3 days', () => {
+test('catch-up mode: start and end, and in the mode rounds have no new words (AC4 of T2)', () => {
   const now = new Date(2026, 8, 15, 12, 0)
-  const settings = { noweDziennie: 10, maksPowtorekDziennie: 60, mowienie: false }
+  const settings = { maksPowtorekDziennie: 60, mowienie: false }
   assert.equal(s.CATCH_UP_FACTOR, 2)
 
   // 121 due cards with a cap of 60 is over 2x the cap: catch-up mode starts.
   let c = s.nextCatchUp(s.EMPTY_CATCH_UP, 121, settings, now)
   assert.equal(c.aktywne, 1)
   assert.equal(s.nextCatchUp(s.EMPTY_CATCH_UP, 120, settings, now).aktywne, 0, 'exactly 2x the cap does not start it yet')
-
-  // In catch-up mode there are no new cards, and the review limit grows to 1.5x the cap.
-  assert.equal(s.newCardFactor(c, now), 0)
-  assert.equal(s.reviewBudget({ settings, today: null, now, catchUp: c }), 90)
+  assert.equal(s.newCardsAllowed(c), false)
 
   // Between the cap and 2x the cap the mode stays on (hysteresis).
   c = s.nextCatchUp(c, 80, settings, now)
   assert.equal(c.aktywne, 1)
 
-  // Below the cap the mode ends and for 3 days (counting the day it ends) new cards are half.
+  // Below the cap the mode ends. `polowaDo` is still saved, so an older app reads the same state.
   c = s.nextCatchUp(c, 59, settings, now)
   assert.equal(c.aktywne, 0)
   assert.equal(c.polowaDo, '2026-09-17')
-  assert.equal(s.reviewBudget({ settings, today: null, now, catchUp: c }), 60)
-  for (const d of [15, 16, 17]) assert.equal(s.newCardFactor(c, new Date(2026, 8, d, 9, 0)), 0.5, `day ${d}`)
-  assert.equal(s.newCardFactor(c, new Date(2026, 8, 18, 9, 0)), 1, 'full limit on the fourth day')
-  assert.equal(s.HALF_NEW_DAYS, 3)
+  assert.equal(s.newCardsAllowed(c), true)
 
-  // The new limit really drops by half, and "+10 new today" works despite the mode.
-  const list = words(...Array.from({ length: 40 }, (_, i) => `s${i}`))
-  const half = s.buildSession({ words: list, cards: {}, settings, today: null, now, length: Infinity, catchUp: c })
-  assert.equal(half.length, 5)
+  // In the mode a round has only due cards, and without due cards nothing new comes.
+  const list = words(...Array.from({ length: 200 }, (_, i) => `s${i}`))
+  const cards = {}
+  for (let i = 0; i < 125; i++) cards[`s${i}|en`] = card('powtorka', minutes(now, -60 - i), { stabilnosc: 10 })
   const inMode = { aktywne: 1, polowaDo: '' }
-  assert.equal(s.buildSession({ words: list, cards: {}, settings, today: null, now, length: Infinity, catchUp: inMode }).length, 0)
-  const withExtra = { data: '2026-09-15', sekundy: 0, dodatkoweNowe: 10, powtorki: 0 }
-  assert.equal(
-    s.buildSession({ words: list, cards: {}, settings, today: withExtra, now, length: Infinity, catchUp: inMode }).length,
-    10,
-    'a deliberate "+10 new" works also in catch-up',
-  )
+  const round = s.buildSession({ words: list, cards, settings, today: null, now, catchUp: inMode, recall })
+  assert.equal(round.length, s.ROUND_SIZE)
+  assert.ok(round.every((k) => cards[k]), 'only due cards')
+  assert.equal(s.buildSession({ words: list, cards: {}, settings, today: null, now, catchUp: inMode }).length, 0)
+  assert.equal(s.buildSession({ words: list, cards: {}, settings, today: null, now, catchUp: c }).length, s.ROUND_SIZE)
 
   // Without a cap catch-up mode does not start.
   const noCap = { ...settings, maksPowtorekDziennie: 0 }
@@ -1018,17 +976,17 @@ test('catch-up mode: start, end and 50% new cards for 3 days', () => {
   assert.equal(s.nextCatchUp({ aktywne: 1, polowaDo: '' }, 5000, noCap, now).aktywne, 0)
 })
 
-test('day summary in catch-up: one number to do, no debt number on the return screen', () => {
+test('day summary in catch-up: the next round has only due cards', () => {
   const now = new Date(2026, 8, 15, 12, 0)
   const list = words(...Array.from({ length: 300 }, (_, i) => `s${i}`))
   const cards = {}
   for (let i = 0; i < 250; i++) cards[`s${i}|en`] = card('powtorka', minutes(now, -60 - i), { stabilnosc: 10 })
-  const settings = { noweDziennie: 10, maksPowtorekDziennie: 60, mowienie: false }
+  const settings = { maksPowtorekDziennie: 60, mowienie: false }
   const catchUp = s.nextCatchUp(s.EMPTY_CATCH_UP, 250, settings, now)
   const d = s.daySummary({ words: list, cards, settings, today: null, now, catchUp, recall })
   assert.equal(d.catchUp, true)
   assert.equal(d.due, 250)
-  assert.equal(d.toDo, 90, '1.5x the cap, no new words')
+  assert.equal(d.toDo, s.ROUND_SIZE, 'one round')
   assert.equal(d.newAvailable, 0)
 })
 
@@ -1109,6 +1067,7 @@ test('default settings after the engine rebuild', () => {
     kotwica: '',
     samouczekGestow: false,
     wylaczoneTalie: [],
+    dzwieki: true,
   })
   assert.deepEqual(s.NEW_PER_DAY_OPTIONS, [5, 8, 10, 15, 20, 30])
   assert.deepEqual(s.REVIEW_CAP_OPTIONS, [40, 60, 100, 0])
@@ -1209,7 +1168,7 @@ test('no third argument does not change the new counter', () => {
 
 // Fixes after the v3 engine review
 
-test('K1: a card started today goes into the session also when the review cap is used up', () => {
+test('K1: cards in learning steps come first, and many reviews done today change nothing', () => {
   const now = new Date(2026, 8, 19, 20, 0)
   const minute = (n) => new Date(now.getTime() + n * 60000)
   const list = words('a', 'b', 'c', 'd')
@@ -1219,13 +1178,12 @@ test('K1: a card started today goes into the session also when the review cap is
     'c|en': card('powtorka', minute(-10), { stabilnosc: 10 }),
   }
   const today = { data: s.localDate(now), sekundy: 0, dodatkoweNowe: 0, powtorki: 999 }
-  const session = s.buildSession({ words: list, cards, settings: { dlugoscSerii: 15 }, today, now })
-  assert.ok(session.includes('a|en'), 'a card in learning must be finishable today')
-  assert.ok(session.includes('b|en'), 'a card after a mistake too')
-  assert.ok(!session.includes('c|en'), 'a normal review not any more: the cap is used up')
-  const p = s.daySummary({ words: list, cards, settings: { dlugoscSerii: 15 }, today, now })
-  assert.ok(p.toDo >= 2, `toDo: ${p.toDo}`)
-  assert.ok(p.newAvailable >= 0, `newAvailable must not be negative: ${p.newAvailable}`)
+  const session = s.buildSession({ words: list, cards, settings: { mowienie: false }, today, now })
+  assert.deepEqual(session.slice(0, 2).sort(), ['a|en', 'b|en'], 'learning and relearning first')
+  assert.ok(session.includes('c|en'), 'a review comes too: there is no daily cap')
+  const p = s.daySummary({ words: list, cards, settings: { mowienie: false }, today, now })
+  assert.equal(p.toDo, 4)
+  assert.equal(p.newAvailable, 1)
 })
 
 test('W2: two similar new words do not go into one session', () => {
@@ -1289,13 +1247,8 @@ test('the progress bar and the deck list count only turned on decks', () => {
     'a|en': card('powtorka', new Date(2026, 8, 20), { stabilnosc: 40 }),
     'c|en': card('powtorka', new Date(2026, 8, 20), { stabilnosc: 40 }),
   }
-  assert.deepEqual(s.deckProgress({ words: list, cards }), {
-    known: 2,
-    solid: 2,
-    total: 4,
-    knownRatio: 0.5,
-    solidRatio: 0.5,
-  })
+  const p = s.deckProgress({ words: list, cards })
+  assert.deepEqual([p.known, p.solid, p.total, p.knownRatio, p.solidRatio], [2, 2, 4, 0.5, 0.5])
   const after = s.deckProgress({ words: list, cards, disabledDecks: ['Mine'] })
   assert.deepEqual([after.known, after.solid, after.total], [1, 1, 3])
   assert.deepEqual(s.deckList({ words: list, cards, disabledDecks: ['Mine'] }), [

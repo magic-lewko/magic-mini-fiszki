@@ -7,7 +7,7 @@
   import { ui, toast, setMessage } from '../ui.svelte.js'
   import { watchHaptics } from '../haptics.js'
   import { listen } from './listen.js'
-  import { closeTutorialByTap, loadBackup, loadWordsFile, onKey, onVisibilityChange, openMenu } from '../app.svelte.js'
+  import { closeTutorialByTap, loadBackup, loadWordsFile, onKey, onPointerDown, onVisibilityChange, openMenu } from '../app.svelte.js'
   import Card from './Card.svelte'
   import Home from './Home.svelte'
   import NoWords from './NoWords.svelte'
@@ -16,8 +16,11 @@
   import Guide from './Guide.svelte'
   import AddWords from './AddWords.svelte'
   import Tutorial from './Tutorial.svelte'
+  import Hud from './Hud.svelte'
+  import Win from './Win.svelte'
 
   let flashElement
+  let burstElement
 
   const swipe = $derived(SWIPES[ui.swipeDirection])
 
@@ -31,6 +34,15 @@
     void flashElement.offsetWidth
     flashElement.classList.add('visible', `flash-${f.tone}`)
     if (!f.strong) flashElement.classList.add('weak')
+  })
+
+  // The burst in the grade color after every grade (T3): started again the same way as the edge flash.
+  $effect(() => {
+    const b = ui.burst
+    if (!b.nr || !burstElement) return
+    burstElement.classList.remove('go', 'burst-yes', 'burst-no', 'burst-almost')
+    void burstElement.offsetWidth
+    burstElement.classList.add('go', `burst-${b.tone}`)
   })
 
   $effect(() => {
@@ -64,14 +76,14 @@
   })
 </script>
 
-<svelte:document onkeydown={onKey} onvisibilitychange={onVisibilityChange} />
+<svelte:document onkeydown={onKey} onpointerdowncapture={onPointerDown} onvisibilitychange={onVisibilityChange} />
 <svelte:window onerror={(e) => toast(`Error: ${e.message}`, 'error')} onunhandledrejection={(e) => toast(`Error: ${errorText(e.reason)}`, 'error')} />
 
 <div id="app" class:studying={ui.screen === 'card'}>
-  <!-- The top of the study screen is only a thin progress bar of the whole deck: no digits, no rank, no streak
-       and no menu button (B). The fill is known words, the lighter part is solid words.
-       The menu and the offline badge show only outside study. -->
+  <!-- Outside study the top is a thin bar of the 3000 words goal with the menu. During study it is the bar over
+       the card (T3): level, round, daily goal, combo and XP, with the round progress under them. -->
   <header class="top">
+    {#if ui.hud}<Hud hud={ui.hud} />{/if}
     <div id="deck-progress" class="deck-progress" role="progressbar" aria-label={ui.bar?.label ?? 'Deck progress'}><i id="bar-known" class="bar-known" style:transform={ui.bar ? `scaleX(${ui.bar.known})` : null}></i><i id="bar-solid" class="bar-solid" style:transform={ui.bar ? `scaleX(${ui.bar.solid})` : null}></i></div>
     <button id="offline" class="badge" class:ok={ui.badgeOk} type="button" hidden={ui.badgeHidden} onclick={openMenu}>{ui.badgeOk ? 'offline ✓' : '⚠ not offline'}</button>
     <button id="menu-button" class="menu-button" type="button" aria-label="Menu" hidden={ui.menuButtonHidden} onclick={openMenu}>⋯</button>
@@ -92,6 +104,12 @@
         <section class="screen"><p class="muted">Loading…</p></section>
       {/if}
     {/key}
+    <!-- Feedback after a grade (T3): a burst in the grade color and the XP rising from the card. Nothing here
+         catches touch, so the next swipe is never blocked. -->
+    <div class="burst" aria-hidden="true" bind:this={burstElement}>{#each { length: 10 } as _, i}<i style:--angle="{i * 36}deg"></i>{/each}</div>
+    <div class="floaters" aria-hidden="true">
+      {#each ui.floaters as f (f.id)}<span class="floater {f.tone}" class:big={f.big}>{f.text}</span>{/each}
+    </div>
   </main>
   <!-- The bottom of the study screen is empty. Only buttons for the screen reader stay here (class "sr-only"),
        because without them an app driven only by swipes would be unusable with VoiceOver. -->
@@ -130,6 +148,9 @@
 <div id="tutorial" class="tutorial" hidden={!ui.tutorial} onpointerdown={closeTutorialByTap}>
   {#if ui.tutorial}<Tutorial />{/if}
 </div>
+{#if ui.win}
+  {#key ui.win}<Win win={ui.win} />{/key}
+{/if}
 <div id="toast" class="toast {ui.toast.kind}" role="status" hidden={!ui.toastVisible}>{ui.toast.text}</div>
 <input id="words-file" class="hidden-file" type="file" accept=".json,.txt,application/json,text/plain" {@attach listen('change', pickFile(loadWordsFile))} />
 <input id="backup-file" class="hidden-file" type="file" accept=".json,.txt,application/json,text/plain" {@attach listen('change', pickFile(loadBackup))} />

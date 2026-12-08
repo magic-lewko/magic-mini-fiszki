@@ -51,6 +51,7 @@ function sampleState() {
     kotwica: '',
     samouczekGestow: true,
     wylaczoneTalie: [],
+    dzwieki: false,
   }
   state.ostatniaKopia = '2026-09-10T08:00:00.000Z'
   return state
@@ -457,6 +458,7 @@ test('settings outside the allowed values go back to defaults', () => {
     kotwica: '',
     samouczekGestow: false,
     wylaczoneTalie: [],
+    dzwieki: true,
   })
   assert.deepEqual(result.state.dzis, { data: '', sekundy: 0, dodatkoweNowe: 0, powtorki: 0 })
   // 40 new per day dropped out of the options list, but the saved setting stays.
@@ -764,4 +766,41 @@ test('reload words: progress goes, settings and removed words stay', () => {
   assert.equal(fresh.ostatniaKopia, '2026-09-30')
   assert.equal(fresh.rozproszono, 1)
   assert.ok(st.validateState(st.packState(fresh, now), now).ok)
+})
+
+test('T2 AC5: a save from the phone before rounds and sounds loads with the same cards, XP and streak', () => {
+  const cards = {}
+  for (let i = 0; i < 50; i++) cards[`w${i}`] = [[2, 100000 + i, 8.5, 5.5, 3, 0, 0, 250, 240]]
+  const fromPhone = {
+    wersja: 1,
+    karty: cards,
+    exp: 25140,
+    streak: { dni: 7, ostatniDzien: '2026-12-07' },
+    dzis: { data: '2026-12-07', sekundy: 240, dodatkoweNowe: 10, powtorki: 30 },
+    historia: { '2026-12-07': { oceny: 42, nowe: 8, exp: 1800, sekundy: 210 } },
+    ustawienia: { noweDziennie: 20, maksPowtorekDziennie: 100, dlugoscSerii: 20, celDzienny: 150, autowymowa: true, mowienie: true },
+  }
+  const storage = new Storage()
+  storage.setItem(st.KEY, JSON.stringify(fromPhone))
+  const now = new Date(2026, 11, 8, 9, 0)
+  const { state, warning, skipped } = st.load(storage, now)
+  assert.equal(warning, '')
+  assert.equal(skipped, 0)
+  assert.equal(Object.keys(state.karty).length, 50)
+  assert.equal(state.expRazem, 25140)
+  assert.equal(state.streak.dni, 7)
+  // The settings hidden from the menu keep their saved values, nothing is dropped.
+  assert.equal(state.ustawienia.noweDziennie, 20)
+  assert.equal(state.ustawienia.maksPowtorekDziennie, 100)
+  assert.equal(state.ustawienia.dlugoscSerii, 20)
+  assert.equal(state.ustawienia.celDzienny, 150)
+  assert.equal(state.ustawienia.dzwieki, true, 'no field gives sounds on')
+  // A new daily goal option and the sound switch survive a save.
+  state.ustawienia = { ...state.ustawienia, celDzienny: 300, dzwieki: false }
+  assert.equal(st.save(state, storage).ok, true)
+  const again = st.load(storage, now).state
+  assert.equal(again.ustawienia.celDzienny, 300)
+  assert.equal(again.ustawienia.dzwieki, false)
+  assert.equal(again.expRazem, 25140)
+  assert.equal(JSON.parse(storage.getItem(st.KEY)).wersja, 1, 'SAVE_VERSION stays 1')
 })
