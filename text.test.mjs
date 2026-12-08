@@ -48,3 +48,10 @@ test('markWord finds the studied word with an ending, irregular forms stay unmar
   const parts = t.markWord('We are making dinner.', 'make')
   assert.equal(parts.before + parts.match + parts.after, 'We are making dinner.')
 })
+
+test('T1: the home screen says "tomorrow" only when nothing comes back today', () => {
+  assert.equal(t.doneForNowText(0, ''), 'All done for today. Come back tomorrow.')
+  const at = new Date(2026, 11, 8, 19, 40).toISOString()
+  assert.equal(t.doneForNowText(1, at), 'All done for now. 1 card comes back later today at 19:40.')
+  assert.equal(t.doneForNowText(3, at), 'All done for now. 3 cards come back later today, the first at 19:40.')
+})

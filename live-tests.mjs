@@ -151,10 +151,10 @@ try {
   const previewTime = Date.now() - t0
   t0 = Date.now()
   await tap('#add-words-button')
-  check('after adding the deck the app shows a card or the home screen', await waitFor(`!!document.getElementById('card') || /Reviews/.test(document.getElementById('stage').innerText)`, 20000))
+  check('after adding the deck the app shows a card or the home screen', await waitFor(`!!document.getElementById('card') || !!document.getElementById('play-reviews')`, 20000))
   await closeTutorial()
-  // The app goes straight to a card, and when it shows the home screen, we start with the "Reviews" button.
-  await js(`[...document.querySelectorAll('#stage button')].find((b) => /Reviews/.test(b.textContent))?.click()`)
+  // The app goes straight to a card, and when it shows the home screen, we start with the "Play" button.
+  await js(`document.getElementById('play-reviews')?.click()`)
   check('a card after adding the deck', await waitFor(`!!document.getElementById('card')`, 20000))
   console.log(`     time: preview ${previewTime} ms, adding ${Date.now() - t0} ms`)
   check('IndexedDB: 2981 words', (await deckLength()) === 2981)

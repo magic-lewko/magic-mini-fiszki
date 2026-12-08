@@ -41,6 +41,13 @@ class ViewState {
   // Hidden buttons for the screen reader under the card: null is a hidden footer.
   actions = $state.raw(null)
 
+  // Feedback during study (T3): the bar over the card (null outside study), floating XP texts, a burst in the grade
+  // color (nr starts the animation again) and the win over the screen (null when there is none).
+  hud = $state.raw(null)
+  floaters = $state.raw([])
+  burst = $state.raw({ nr: 0, tone: 'yes' })
+  win = $state.raw(null)
+
   // The card on the study screen and its visual state (classes, movement under the finger).
   card = $state(freshCard())
   swipeDirection = $state('')

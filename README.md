@@ -12,18 +12,34 @@ The review algorithm `lib/fsrs.mjs` (with its test `lib/fsrs.test.mjs`) is a cop
 2. **A tap reveals** the answer. **A double tap** (the second within 280 ms) undoes the last grade. The first tap works at once and waits for nothing.
 3. **A grade is a button under the card**: **Trash** (the word leaves study, the same as "Skip"), **Don't know**, **Not sure** (saved as "Almost") and **Know**. Every button vibrates on the iPhone, a swipe does not.
 4. **The same grades are swipes**: **right** "Know", **left** "Don't know", **up** "Almost", **down** throws the word out of study (the same as "Skip"). The card follows the finger on both axes; after the threshold is crossed (90 px horizontally, 80 px vertically or a fast flick) the direction lights up with a color and an icon, before you let go. Below the threshold the card goes back to the center. The cross on the card (or Escape) ends study and goes to the home screen.
-5. **The card shows the word and examples**: the English word (with the speaker button), and after revealing the translation with an example sentence. A word with different meanings (get, run) has one sentence on the front and all its meanings with sentences after revealing. No IPA, levels, hints, progress bar or notes during study.
+5. **The card shows the word and examples**: the English word (with the speaker button), and after revealing the translation with an example sentence. A word with different meanings (get, run) has one sentence on the front and all its meanings with sentences after revealing. No IPA or hints on the card; the bar over the card shows the game feedback (see below).
 6. **A grade works at once, also on a hidden card**: a word you know ends with one move, without touching it first. A tap is for words you want to check - and only then the answer time counts. The exception: "Already know" (`z`) works only at the first exposure of a word.
 7. **Screen reader and keyboard**: hidden buttons in the footer (class `sr-only`) and shortcuts: space reveals, arrows in four directions match the four swipes, `z` is "Already know".
-8. **The home screen** (after a session, after the cross and when there is nothing to review): only the **Reviews** button and the three dots menu in the corner, no numbers. When there is nothing to review, **+10** next to "Reviews" adds ten new words for today.
+8. **The home screen** (after a sitting, after the cross and when there is nothing to play now): the level with its XP bar, the daily goal ring, the streak, the 3000 words goal with the next milestone and the **Play** button. After a sitting its summary stands above the button: cards, new words, XP, the best combo and the time, plus how many cards wait tomorrow (only when that number is bearable).
 
-### The whole deck bar
+### Rounds without a daily limit
 
-There is no rank, level, weekly points or XP on the screen. The bar at the top (outside study) fills with **known words** (the EN card is not new any more), the lighter part inside is **solid words** (stability of at least 30 days). During study it is hidden. Numbers are only in **Menu > Stats**.
+Study goes in **rounds of 10 cards**, one after another, until you end it with the cross (or Escape). There is no daily limit of new words and no daily review cap: you decide how long to play, 10 minutes or an hour.
 
-`expRazem` stays in the save under the old field `exp` only for compatibility with an older phone. Points are still counted in the background (they are in the day history), but they are not shown anywhere.
+- **Order in a round**: cards in their learning steps that are due, then all due reviews (the ones closest to being forgotten first), then new speaking cards (at most 5 in a round), then new words. So playing longer never leaves a debt behind.
+- **A word in its learning steps comes back in the same sitting**: after "Know" a new word comes back in 10 minutes, after "Don't know" in a minute. A later round brings it back when its time comes; when nothing else is left, it comes back at once (learning ahead, up to 20 minutes before its time, like Anki). "Don't know" on one of the last cards of a round takes the word off the round, and a later round brings it back.
+- **The end of a round** gets a short win over the screen (about 1 s), and the next round starts under it. The win does not stop your finger: the first touch closes it and already reveals or swipes the card under it. Bigger wins (level, daily goal, milestone) close with a tap.
+- **The cross** shows the summary of the sitting on the home screen. With nothing to play now, the home screen says when cards come back ("All done for now. 3 cards come back later today, the first at 19:40.") and "Come back tomorrow" only when that is true.
+- **The backlog safety (catch-up mode)**: when more than 2x the review cap is due (120 with the default cap of 60), rounds have only due cards, with no new words, until the backlog drops below the cap. The cap itself is not in the settings any more; a value saved by an older version still counts.
+- The settings "New words per day", "Session length" and "Daily review cap" are gone from the menu, and the "+10" button too. Their saved values stay in the save untouched.
 
-**Combo** is a run of grades other than "Don't know" within one session. Every fifth one gives a short flash on the screen edge (300 ms) and its own vibration, instead of a number of points.
+### The 3000 words goal, levels and feedback
+
+The goal on the screen is **3000 words**: the first 3000 words of the deck in study order, which is levels A1 to B1, enough to talk freely. Known words above 3000 count as a bonus up to the whole deck. The thin bar at the top (outside study) and the big bar on the home screen show the goal: the fill is known words (the EN card is not new any more), the lighter part inside is solid words (stability of at least 30 days). The deck itself was not cut, so no progress was lost.
+
+- **XP** for a grade: "Don't know" 10, "Almost" 30, "Know" 50, "Already know" 20, plus 10 for every fifth card in a row. **The combo** (grades other than "Don't know" in a row) multiplies the XP: x2 from 10 in a row, x3 from 20, x4 from 30. "Don't know" resets it.
+- **Levels** come from all XP ever earned (the saved field `exp`, so the XP from before this version counts too). Level L needs 400 + 200 (L - 1) XP: the first levels come every few minutes, later ones less often.
+- **The daily goal** in cards (Menu > Settings > Daily goal: 30, 60, 100, 150, 200 or 300, 60 by default) is a ring on the home screen and a counter over the card.
+- **During study** the bar over the card shows the level, today's cards against the daily goal, the combo with its multiplier and today's XP, and under them the round number and its 10 steps. After every grade "+50 XP" rises from the card, a burst in the grade color goes off, and a short sound plays. A multiplier rise gets a big "Combo x2!", a strong edge flash and its own sound.
+- **Wins over the whole screen** with confetti: the end of a round, a new level, the daily goal and a milestone of known words (50, 100, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, then every 500). They come one after another, each goes away by itself (1-2 s) or with a tap or any key.
+- **Sounds** are made in code (Web Audio, no files) and can be turned off in Menu > Settings > Sounds. With reduced motion turned on in the system, confetti, bursts and movement go away; colors, numbers and sounds stay.
+
+`expRazem` is saved under the old field `exp`, as before.
 
 ### Answer time
 
@@ -35,13 +51,10 @@ The answer time counts from revealing the card, with nothing on the screen. A ca
 
 An overlay with four arrows and labels, only from **Menu > Gestures**; a tap closes it. It does not show by itself.
 
-### Daily limits and catch-up mode
+### Order of cards and interference
 
-- **New words per day**: 5 / 8 / 10 / 15 / 20 / 30, **10** by default. One word is two cards, so 20 new words means about 200 reviews a day in the long run.
-- **Daily review cap**: 40 / 60 / 100 / no limit, **60** by default. It applies to due cards, not new ones. Cards over the cap move to the next days; FSRS handles overdue cards by itself, so nothing is counted again.
 - **Order of due cards**: first the ones closest to being forgotten, so by the recall chance `przypomnienie(t, stability)` from FSRS, not by due date. Learning steps and cards after a mistake go before reviews, because their due dates count in minutes.
-- **Speaking card unlocks**: at most 12 a day, separate from the new words limit.
-- **Catch-up mode** starts by itself when the backlog is over 2x the cap: new words stop, the review limit grows to 1.5x the cap, and the screen does not show the backlog number. It ends when the backlog drops below the cap, and for the next three days lets in half of the new words.
+- **Speaking card unlocks**: at most 5 new speaking cards in a round, so rounds stay a mix of both directions.
 - **Interference**: a new word waits if a similar word (the same main Polish meaning or a spelling one edit away) came into study within the last 7 days or is in the learning/relearning state. The collision index is counted by `src/collisions.js` once after the deck loads (about 60 ms for 2981 words) and kept in IndexedDB under a key that depends on the word count and a checksum. The app waits for this index before the first session, because the session is built right after the start.
 
 ### A streak without punishment
@@ -49,7 +62,7 @@ An overlay with four arrows and labels, only from **Menu > Gestures**; a tap clo
 - **One graded card** counts the day. The daily goal is separate and optional.
 - Next to the streak there is a counter that never resets: **study days in the last 30**.
 - **Freezes**: one every 7 study days, a bank of at most 2. A day without study uses one automatically, without a message.
-- **Recovering the streak**: two sessions within 48 hours after a break give back the days from before it. Once in 30 days.
+- **Recovering the streak**: two sessions within 48 hours after a break give back the days from before it. Once in 30 days. A sitting ended with the cross counts only after a whole round (10 cards).
 - There is no message about losing anything.
 
 ### Hard words (leeches)
