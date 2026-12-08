@@ -1106,7 +1106,7 @@ test('the tomorrow forecast counts cards until the end of tomorrow', () => {
   }
   const result = s.tomorrowForecast({ words: words('a', 'b', 'c', 'd'), cards, settings: {}, now, skipped: {} })
   assert.equal(result.count, 2)
-  assert.equal(result.bearable, true)
+  assert.equal(result.heavy, false)
 })
 
 test('the tomorrow forecast leaves out skipped words and speaking cards when speaking is off', () => {
@@ -1122,18 +1122,23 @@ test('the tomorrow forecast leaves out skipped words and speaking cards when spe
   assert.equal(s.tomorrowForecast({ ...options, settings: {}, skipped: { a: '2026-09-15' } }).count, 1)
 })
 
-test('we do not show the tomorrow forecast when the number stops being bearable', () => {
+test('T4: the tomorrow forecast always gives the number and marks it heavy above the review cap', () => {
   const now = new Date(2026, 8, 15, 20, 0)
   const list = Array.from({ length: 80 }, (_, i) => `s${i}`)
   const cards = Object.fromEntries(list.map((id) => [s.cardKey(id, 'en'), card('powtorka', now)]))
   const options = { words: words(...list), cards, now, skipped: {} }
-  // Cap 60: 80 cards is already debt, so we do not show the number.
-  assert.equal(s.tomorrowForecast({ ...options, settings: { maksPowtorekDziennie: 60 } }).bearable, false)
-  assert.equal(s.tomorrowForecast({ ...options, settings: { maksPowtorekDziennie: 100 } }).bearable, true)
-  // "No limit" (0) uses the bearable threshold, not the lack of a threshold.
-  assert.equal(s.tomorrowForecast({ ...options, settings: { maksPowtorekDziennie: 0 } }).bearable, false)
-  // Zero cards is not "what next" information, just no content.
-  assert.equal(s.tomorrowForecast({ words: [], cards: {}, settings: {}, now, skipped: {} }).bearable, false)
+  // Cap 60: 80 cards is heavy, but the number is still there.
+  const heavy = s.tomorrowForecast({ ...options, settings: { maksPowtorekDziennie: 60 } })
+  assert.deepEqual(heavy, { count: 80, heavy: true })
+  assert.equal(s.tomorrowForecast({ ...options, settings: { maksPowtorekDziennie: 100 } }).heavy, false)
+  // "No limit" (0) uses the threshold of 60, not the lack of a threshold.
+  assert.equal(s.tomorrowForecast({ ...options, settings: { maksPowtorekDziennie: 0 } }).heavy, true)
+  // Exactly at the cap is not heavy yet.
+  const sixty = list.slice(0, 60)
+  const sixtyCards = Object.fromEntries(sixty.map((id) => [s.cardKey(id, 'en'), card('powtorka', now)]))
+  assert.deepEqual(s.tomorrowForecast({ words: words(...sixty), cards: sixtyCards, settings: {}, now, skipped: {} }), { count: 60, heavy: false })
+  // Zero cards: nothing to show and nothing heavy.
+  assert.deepEqual(s.tomorrowForecast({ words: [], cards: {}, settings: {}, now, skipped: {} }), { count: 0, heavy: false })
 })
 
 // --- C5: new words counter in the session ("what was added") ---

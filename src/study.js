@@ -100,8 +100,9 @@ export const MAX_ANCHOR_CHARS = 40
 // A deck name (H) is text from the user, so it has the same limit as the habit anchor.
 export const MAX_DECK_NAME_CHARS = 40
 
-// "What next" forecast on the session end screen. We show the number only when it is bearable: otherwise
-// it turns into debt, and that is the most common reason to give up reviews.
+// "What next" forecast on the session end screen (T4). The number always shows, and above this many cards (or above
+// the user's review cap) it turns amber: an hour of new words today means a heavy day tomorrow, and it is better
+// to see that now than to be surprised by it.
 export const BEARABLE_TOMORROW = 60
 
 export const DEFAULT_SETTINGS = {
@@ -576,8 +577,8 @@ export function daySummary({ words, cards, settings, today, now = new Date(), sk
 }
 
 // "What next" on the session end screen (C5): how many cards wait until the end of tomorrow. New words are not here,
-// because the daily limit decides about them, not the schedule. `bearable` tells the UI if it may show the number:
-// over the review cap it becomes debt, and we do not show debt.
+// because the daily limit decides about them, not the schedule. `heavy` tells the UI that the number is above the
+// review cap (or above BEARABLE_TOMORROW with no cap), so it shows it as a warning.
 export function tomorrowForecast({ words, cards, settings, now = new Date(), skipped, disabledDecks }) {
   const s = withDefaultSettings(settings)
   const ids = availableIds(words, skipped, disabledDecks)
@@ -590,7 +591,7 @@ export function tomorrowForecast({ words, cards, settings, now = new Date(), ski
     if (dueTime(card) < endOfTomorrow) count += 1
   }
   const cap = s.maksPowtorekDziennie > 0 ? s.maksPowtorekDziennie : BEARABLE_TOMORROW
-  return { count, bearable: count > 0 && count <= cap }
+  return { count, heavy: count > cap }
 }
 
 // "Hard words" training: cards of both directions where the user made a mistake before. A grade in this mode

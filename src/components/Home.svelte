@@ -64,7 +64,7 @@
       <div class="end-stats">
         {#each summary.numbers as n}<div class="end-stat end-{n.key}"><b>{n.value}</b><span>{n.label}</span></div>{/each}
       </div>
-      {#if summary.tomorrow}<p class="muted small">{summary.tomorrow}</p>{/if}
+      {#if summary.tomorrow}<p class="muted small tomorrow-line" id="tomorrow-line" class:heavy={summary.tomorrowHeavy}>{summary.tomorrow}</p>{/if}
     </div>
   {/if}
 

@@ -27,23 +27,26 @@ export const WINS = {
   milestone: { ms: 2200, sound: 'milestone' },
 }
 
+// One emoji per action (T5), the same on the grade buttons, the swipe marker and the stamp after a grade.
+export const GRADE_ICONS = { discard: '🗑️', no: '💀', almost: '🎲', yes: '🔥' }
+
 // Three status channels: color (class), sign and fly-out direction of the card. Color alone is not enough (WCAG 1.4.1,
 // about 8% of men have a color vision deficiency).
 export const GRADES = {
-  1: { tone: 'no', icon: '✗', label: "Don't know", direction: 'left' },
-  2: { tone: 'almost', icon: '~', label: 'Almost', direction: 'up' },
-  3: { tone: 'yes', icon: '✓', label: 'Know', direction: 'right' },
+  1: { tone: 'no', icon: GRADE_ICONS.no, label: "Don't know", direction: 'left' },
+  2: { tone: 'almost', icon: GRADE_ICONS.almost, label: 'Almost', direction: 'up' },
+  3: { tone: 'yes', icon: GRADE_ICONS.yes, label: 'Know', direction: 'right' },
   // "Already know" on a new card is also a success, so the card flies to the right like "Know".
-  4: { tone: 'yes', icon: '✓', label: 'Already know', direction: 'right' },
+  4: { tone: 'yes', icon: GRADE_ICONS.yes, label: 'Already know', direction: 'right' },
 }
 
 // The direction highlight during a swipe (A): the color and icon of the status show before the user
 // lets go. A swipe down is not a grade, so it has its own neutral channel.
 export const SWIPES = {
-  right: { tone: 'yes', icon: '✓', label: 'Know' },
-  left: { tone: 'no', icon: '✗', label: "Don't know" },
-  up: { tone: 'almost', icon: '~', label: 'Almost' },
-  down: { tone: 'discard', icon: '🗑', label: 'Discard' },
+  right: { tone: 'yes', icon: GRADE_ICONS.yes, label: 'Know' },
+  left: { tone: 'no', icon: GRADE_ICONS.no, label: "Don't know" },
+  up: { tone: 'almost', icon: GRADE_ICONS.almost, label: 'Almost' },
+  down: { tone: 'discard', icon: GRADE_ICONS.discard, label: 'Discard' },
 }
 
 // Four arrows of the gesture tutorial (A).

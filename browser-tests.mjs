@@ -274,6 +274,21 @@ const GRADE_BUTTONS = [
 ]
 const gradeButtonsOk = (list) =>
   list.length === GRADE_BUTTONS.length && GRADE_BUTTONS.every(([id, label], i) => list[i].id === id && list[i].text.endsWith(label) && list[i].onScreen && list[i].height >= 44)
+// T5: where the icon and each line of the label stand in their button (offsets from the button's middle, in px).
+const gradeLayout = () =>
+  js(`[...document.querySelectorAll('.grade-buttons button')].map((b) => {
+    const r = b.getBoundingClientRect()
+    const mid = r.left + r.width / 2
+    const icon = b.querySelector('.grade-icon').getBoundingClientRect()
+    const range = document.createRange()
+    range.selectNodeContents(b.querySelector('.grade-label'))
+    const lines = [...range.getClientRects()].filter((l) => l.width > 0)
+    return { id: b.id, iconTop: Math.round(icon.top), iconOffset: Math.round(icon.left + icon.width / 2 - mid), lineOffsets: lines.map((l) => Math.round(l.left + l.width / 2 - mid)) }
+  })`)
+const gradeLayoutOk = (list) =>
+  list.length === GRADE_BUTTONS.length &&
+  Math.max(...list.map((b) => b.iconTop)) - Math.min(...list.map((b) => b.iconTop)) <= 1 &&
+  list.every((b) => Math.abs(b.iconOffset) <= 1 && b.lineOffsets.length > 0 && b.lineOffsets.every((o) => Math.abs(o) <= 1))
 // Information the card does not show any more: the word, the translation, example sentences and the speaker stay.
 const HIDDEN_INFO = ['.ipa', '.chips', '.chip', '.tip', '.training-mark', '#hint-field', '#hint-button']
 const extraInfo = () => js(`${JSON.stringify(HIDDEN_INFO)}.filter((s) => document.querySelector('#card ' + s) || document.querySelector(s))`)
@@ -524,7 +539,7 @@ try {
   })()`)
   check(
     'swipe right: color, icon and label "Know" before the finger lets go',
-    during.visible && during.icon === '✓' && during.label === 'Know' && during.color === 'rgb(52, 227, 164)' && during.border === 'rgb(52, 227, 164)',
+    during.visible && during.icon === '🔥' && during.label === 'Know' && during.color === 'rgb(52, 227, 164)' && during.border === 'rgb(52, 227, 164)',
     JSON.stringify(during),
   )
   check(
@@ -725,6 +740,8 @@ try {
     endStats.cards === '3 cards' && /^\d+ new words?$/.test(endStats.new) && /^\+\d+ XP$/.test(endStats.xp) && endStats.combo === '3 best combo' && /^\d+:\d\d time$/.test(endStats.time),
     JSON.stringify(endStats),
   )
+  const tomorrowLine = await js(`(() => { const e = document.getElementById('tomorrow-line'); return e && { text: e.textContent, heavy: e.classList.contains('heavy') } })()`)
+  check('summary (T4): a few cards tomorrow show as a plain line', !!tomorrowLine && /^\d+ cards? waits? tomorrow\.$/.test(tomorrowLine.text) && !tomorrowLine.heavy, JSON.stringify(tomorrowLine))
   check('summary: one button "Play again"', (await homeButtons()) === 'Play again', await homeButtons())
   check('end: the celebration ends by itself', await waitFor(`!document.querySelector('#stage .screen.celebrating')`, 3000))
   check('end: fits without scrolling and does not scroll sideways', (await fits('#stage .screen')) && (await scrollsSideways()) === '', await scrollsSideways())
@@ -927,6 +944,19 @@ try {
     (await js(`document.getElementById('play-reviews').disabled`)) && (await homeButtons()) === 'Play' && empty.includes('All done for today. Come back tomorrow.'),
     empty.replace(/\n+/g, ' | '),
   )
+
+  // --- T4: many cards tomorrow show in amber in the sitting summary ---
+  const tomorrowNoon = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1, 12)
+  const heavyTomorrow = Object.fromEntries(IDS.slice(1, 81).map((id) => [id, [savedCard({ due: tomorrowNoon })]]))
+  await setSave({ karty: { [IDS[0]]: [savedCard({ due: inMinutes(-60) })], ...heavyTomorrow }, pominiete: skipAllBut(81) })
+  await waitFor(`!!document.getElementById('card')`, 6000)
+  await waitForFreshCard()
+  await revealAndGrade('right')
+  check('T4: the last card ends the sitting with its summary', await waitFor(`!document.getElementById('card') && !!document.getElementById('session-end')`, 6000), (await stageText()).replace(/\n+/g, ' | '))
+  await waitFor(`!document.getElementById('win')`, 4000)
+  const heavyLine = await js(`(() => { const e = document.getElementById('tomorrow-line'); return e && { text: e.textContent, heavy: e.classList.contains('heavy'), color: getComputedStyle(e).color } })()`)
+  check('T4: 80 cards tomorrow (cap 60) show in amber', !!heavyLine && heavyLine.text === '80 cards wait tomorrow.' && heavyLine.heavy && heavyLine.color === 'rgb(255, 200, 61)', JSON.stringify(heavyLine))
+  await screenshot('session-end-heavy')
 
   // --- C: answer time, counted without anything on the screen ---
   await setSave({ karty: { [IDS[0]]: [savedCard({ due: inMinutes(-60) })], [IDS[1]]: [savedCard({ due: inMinutes(-50) })] }, pominiete: skipAllBut(2) })
@@ -1182,8 +1212,8 @@ try {
   await wait(600)
   const resultRight = await js(`window.__result`)
   check(
-    'I: a swipe right gives three channels at once (green, sign ✓, fly-out to the right)',
-    !!resultRight && resultRight.sign === '✓' && resultRight.color === 'rgb(52, 227, 164)' && resultRight.classes.includes('result-yes') && resultRight.classes.includes('fly-out-right'),
+    'I: a swipe right gives three channels at once (green, sign 🔥, fly-out to the right)',
+    !!resultRight && resultRight.sign === '🔥' && resultRight.color === 'rgb(52, 227, 164)' && resultRight.classes.includes('result-yes') && resultRight.classes.includes('fly-out-right'),
     JSON.stringify(resultRight),
   )
   await waitForFreshCard()
@@ -1194,8 +1224,8 @@ try {
   await wait(600)
   const resultLeft = await js(`window.__result`)
   check(
-    'I: a swipe left gives vermilion, sign ✗ and a fly-out to the left',
-    !!resultLeft && resultLeft.sign === '✗' && resultLeft.color === 'rgb(255, 111, 97)' && resultLeft.classes.includes('fly-out-left'),
+    'I: a swipe left gives vermilion, sign 💀 and a fly-out to the left',
+    !!resultLeft && resultLeft.sign === '💀' && resultLeft.color === 'rgb(255, 111, 97)' && resultLeft.classes.includes('fly-out-left'),
     JSON.stringify(resultLeft),
   )
 
@@ -1244,7 +1274,7 @@ try {
   const resultNoMotion = await js(`window.__result`)
   check(
     'reduced-motion: the feedback stays (color and sign), only shorter',
-    !!resultNoMotion && resultNoMotion.sign === '✓' && resultNoMotion.color === 'rgb(52, 227, 164)' && resultNoMotion.time === '0.08s' && resultNoMotion.classes.includes('result-yes'),
+    !!resultNoMotion && resultNoMotion.sign === '🔥' && resultNoMotion.color === 'rgb(52, 227, 164)' && resultNoMotion.time === '0.08s' && resultNoMotion.classes.includes('result-yes'),
     `${JSON.stringify(resultNoMotion)} :: ${await cardState()}`,
   )
   // The same condition without racing the time: with reduced motion the result sign has only the status color,
@@ -1274,7 +1304,26 @@ try {
   const seGrades = await gradeButtons()
   check('iPhone SE: four grade buttons fit under the card, at least 44 px high', gradeButtonsOk(seGrades), JSON.stringify(seGrades))
   check('iPhone SE: the card with the buttons is still big enough for a word', await js(`document.getElementById('card').getBoundingClientRect().height >= 300`), String(await js(`Math.round(document.getElementById('card').getBoundingClientRect().height)`)))
+  const seLayout = await gradeLayout()
+  check(
+    `T5 (375 px): the four icons stand at the same height and every label line is centered, also the wrapped "Don't know"`,
+    gradeLayoutOk(seLayout) && seLayout.some((b) => b.lineOffsets.length === 2),
+    JSON.stringify(seLayout),
+  )
+  check(
+    'T5: the buttons show the new emojis',
+    (await js(`[...document.querySelectorAll('.grade-buttons .grade-icon')].map((e) => e.textContent).join(' ')`)) === '🗑️ 💀 🎲 🔥',
+    await js(`[...document.querySelectorAll('.grade-buttons .grade-icon')].map((e) => e.textContent).join(' ')`),
+  )
   await screenshot('card-se')
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 2, mobile: true })
+  await wait(400)
+  const narrowGrades = await gradeButtons()
+  const narrowLayout = await gradeLayout()
+  check('T5 (320 px): four grade buttons on the screen, icons level and labels centered', gradeButtonsOk(narrowGrades) && gradeLayoutOk(narrowLayout), JSON.stringify({ narrowGrades, narrowLayout }))
+  await screenshot('card-320')
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 375, height: 667, deviceScaleFactor: 2, mobile: true })
+  await wait(400)
   await tap('#card .close')
   await waitFor(`!!document.getElementById('play-reviews')`, 4000)
   check('iPhone SE: the home screen fits without scrolling', await fits('#stage .screen'), await js(`(() => { const e = document.querySelector('#stage .screen'); return e.scrollHeight + ' / ' + e.clientHeight })()`))

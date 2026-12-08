@@ -15,7 +15,7 @@
   // The card shows the word and, after revealing, its meanings with example sentences. A word with different meanings
   // (get, run, set) has one sentence on the front too, so it is clear which meaning is asked.
   import * as study from '../study.js'
-  import { SWIPES, markWord } from '../text.js'
+  import { GRADE_ICONS, SWIPES, markWord } from '../text.js'
   import { ui } from '../ui.svelte.js'
   import { exitToHome, gradeCard, isBusy, pronounce, reveal, skipCurrent, undoGrade } from '../app.svelte.js'
 
@@ -220,8 +220,8 @@
 <!-- The four grades as buttons (the same as the swipes). Each button has its own haptic switch (haptics.js),
      so on the iPhone every grade vibrates. The screen reader has its own buttons in the footer. -->
 <div class="grade-buttons" aria-hidden="true">
-  <button class="grade-button discard" id="grade-discard" type="button" tabindex="-1" onclick={skipCurrent}><span class="grade-icon">🗑</span><span>Trash</span></button>
-  <button class="grade-button no" id="grade-no" type="button" tabindex="-1" onclick={() => gradeCard(1)}><span class="grade-icon">✗</span><span>Don't know</span></button>
-  <button class="grade-button almost" id="grade-almost" type="button" tabindex="-1" onclick={() => gradeCard(2)}><span class="grade-icon">~</span><span>Not sure</span></button>
-  <button class="grade-button yes" id="grade-yes" type="button" tabindex="-1" onclick={() => gradeCard(3)}><span class="grade-icon">✓</span><span>Know</span></button>
+  <button class="grade-button discard" id="grade-discard" type="button" tabindex="-1" onclick={skipCurrent}><span class="grade-icon">{GRADE_ICONS.discard}</span><span class="grade-label">Trash</span></button>
+  <button class="grade-button no" id="grade-no" type="button" tabindex="-1" onclick={() => gradeCard(1)}><span class="grade-icon">{GRADE_ICONS.no}</span><span class="grade-label">Don't know</span></button>
+  <button class="grade-button almost" id="grade-almost" type="button" tabindex="-1" onclick={() => gradeCard(2)}><span class="grade-icon">{GRADE_ICONS.almost}</span><span class="grade-label">Not sure</span></button>
+  <button class="grade-button yes" id="grade-yes" type="button" tabindex="-1" onclick={() => gradeCard(3)}><span class="grade-icon">{GRADE_ICONS.yes}</span><span class="grade-label">Know</span></button>
 </div>

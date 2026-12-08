@@ -866,7 +866,7 @@ function closeTutorial() {
 }
 
 // The sitting summary (T2): what the sitting gave - cards, new words, XP, the best combo and the time,
-// and how many cards wait tomorrow when that number is bearable (over the review cap it is debt, which we do not show).
+// and how many cards wait tomorrow (T4): always when there are any, as a warning when the number is heavy.
 function sessionSummary(now) {
   const tomorrow = study.tomorrowForecast({
     words,
@@ -885,7 +885,8 @@ function sessionSummary(now) {
       { value: session.bestCombo || 0, label: 'best combo', key: 'combo' },
       { value: formatTime(sittingSeconds), label: 'time', key: 'time' },
     ],
-    tomorrow: tomorrow.bearable ? `${count(tomorrow.count, 'card waits', 'cards wait')} tomorrow.` : '',
+    tomorrow: tomorrow.count > 0 ? `${count(tomorrow.count, 'card waits', 'cards wait')} tomorrow.` : '',
+    tomorrowHeavy: tomorrow.heavy,
   }
 }
 
