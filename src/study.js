@@ -5,6 +5,8 @@
 // Saved data keeps its Polish field names (cards, settings, streak, history, words), because this is the format
 // stored on the phone and the format of lib/fsrs.mjs, which is shared with another app. Only names in code are English.
 
+import { TRICKY_A2 } from './tricky.js'
+
 // The same states as STANY in lib/fsrs.mjs. A test checks that they stay in sync.
 export const CARD_STATES = ['nowa', 'nauka', 'powtorka', 'ponowna']
 
@@ -39,6 +41,8 @@ export const SEASON_WORDS = 1000
 // The name of the built-in deck (`nazwa` in src/public/deck.json, made by deck/build.mjs). Only this deck has seasons:
 // own words (pasted text, other decks) are always open.
 export const BUILT_IN_DECK = 'English 5000'
+// T12: the basic levels of the built-in deck are out of study, except the tricky A2 words (src/tricky.js).
+export const BASIC_LEVELS = ['A1', 'A2']
 // Known words that get a big celebration.
 export const MILESTONES = [50, 100, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000]
 // Saved setting values, kept as they are stored on the phone: none, length, first letter.
@@ -194,13 +198,18 @@ export const deckOfWord = (word) => word?.talia || UNTITLED_DECK
 export const disabledSet = (disabledDecks) => new Set(Array.isArray(disabledDecks) ? disabledDecks : [])
 export const isDisabled = (disabledDecks, name) => disabledSet(disabledDecks).has(name)
 
-// Set of word ids that can go into a session: everything except skipped words and turned off decks.
-// This is the only place where both blocks are checked, so no card picking path can skip them.
+// T12: a basic word (A1 or A2 of the built-in deck, not on the tricky list) is out of study: no new card, no review,
+// not in the goal, the seasons or the stats. It stays in the deck and its cards stay in the save, so no progress is
+// lost and the rule can be undone. Own words (other decks) are never basic.
+export const isBasic = (word) => deckOfWord(word) === BUILT_IN_DECK && BASIC_LEVELS.includes(word.poziom) && !TRICKY_A2.has(word.id)
+
+// Set of word ids that can go into a session: everything except skipped words, turned off decks and basic words.
+// This is the only place where these blocks are checked, so no card picking path can skip them.
 function availableIds(words, skipped, disabledDecks) {
   const disabled = disabledSet(disabledDecks)
   const ids = new Set()
   for (const w of words) {
-    if (isSkipped(skipped, w.id)) continue
+    if (isSkipped(skipped, w.id) || isBasic(w)) continue
     if (disabled.size && disabled.has(deckOfWord(w))) continue
     ids.add(w.id)
   }
@@ -272,7 +281,7 @@ export function knownCard(card, key, now = new Date()) {
 // does not take a season back. Seasons only limit new words: a word that already has progress keeps coming back in
 // reviews, wherever it stands in the deck.
 export function seasonState({ words, cards, skipped, disabledDecks }) {
-  const line = disabledSet(disabledDecks).has(BUILT_IN_DECK) ? [] : words.filter((w) => deckOfWord(w) === BUILT_IN_DECK)
+  const line = disabledSet(disabledDecks).has(BUILT_IN_DECK) ? [] : words.filter((w) => deckOfWord(w) === BUILT_IN_DECK && !isBasic(w))
   if (line.length <= SEASON_WORDS) return { season: 0, seasons: 0, end: 0, done: 0, solid: 0, locked: new Set() }
   let done = 0
   let solid = 0
@@ -298,7 +307,7 @@ export function deckProgress({ words, cards, disabledDecks, skipped }) {
   let solid = 0
   let total = 0
   for (const w of words) {
-    if (disabled.size && disabled.has(deckOfWord(w))) continue
+    if (isBasic(w) || (disabled.size && disabled.has(deckOfWord(w)))) continue
     total += 1
     const en = cards[cardKey(w.id, 'en')]
     if (isNew(en)) continue
@@ -672,6 +681,7 @@ export function deckList({ words, cards, disabledDecks }) {
   const disabled = disabledSet(disabledDecks)
   const map = new Map()
   for (const w of words) {
+    if (isBasic(w)) continue
     const name = deckOfWord(w)
     const entry = map.get(name) || { name, total: 0, known: 0, enabled: !disabled.has(name) }
     entry.total += 1
@@ -728,7 +738,11 @@ export function statistics({ words, cards, skipped, disabledDecks }) {
   let solid = 0
   let skippedCount = 0
   let toIntroduce = 0
+  // `total` keeps counting turned off decks, as before T12. Basic words are left out of everything.
+  let total = 0
   for (const w of words) {
+    if (isBasic(w)) continue
+    total += 1
     if (disabled.size && disabled.has(deckOfWord(w))) continue
     const en = cards[cardKey(w.id, 'en')]
     const known = isNew(en) ? 0 : 1
@@ -743,7 +757,7 @@ export function statistics({ words, cards, skipped, disabledDecks }) {
     else if (!known) toIntroduce += 1
   }
   return {
-    total: words.length,
+    total,
     known: knownTotal,
     skipped: skippedCount,
     toIntroduce,
@@ -751,7 +765,7 @@ export function statistics({ words, cards, skipped, disabledDecks }) {
     solid,
     decks: [...decks.values()],
     levels: [...levels.values()].sort((a, b) => levelOrder(a.name) - levelOrder(b.name) || a.name.localeCompare(b.name)),
-    reviewPercent: words.length ? Math.round((inReview / words.length) * 1000) / 10 : 0,
+    reviewPercent: total ? Math.round((inReview / total) * 1000) / 10 : 0,
     speakingUnlocked: unlocked,
   }
 }

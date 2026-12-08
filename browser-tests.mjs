@@ -12,6 +12,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSyn
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { isBasic } from './src/study.js'
 
 const ROOT = dirname(fileURLToPath(import.meta.url))
 // The work folder keeps a copy of dist/, the Chrome profile and screenshots. It is outside the repo, because Chrome on
@@ -1519,7 +1520,9 @@ try {
   check('reload words: the previous state is kept as the emergency copy', await js(`JSON.parse(localStorage.getItem('mmf-v1-przed-wczytaniem') || '{}').exp >= 25140`))
 
   // A word with different meanings: one sentence on the front, the list of meanings after revealing.
-  const many = builtIn.slowa.find((w) => w.znaczenia?.length > 1)
+  // T12: basic words (A1, A2 that are not tricky) are out of study, so the word is one that can still come.
+  const studied = builtIn.slowa.map((w) => ({ ...w, talia: builtIn.nazwa })).filter((w) => !isBasic(w))
+  const many = studied.find((w) => w.znaczenia?.length > 1)
   check('built-in deck: has words with different meanings', !!many)
   if (many) {
     await setSave({ karty: { [many.id]: [savedCard({ due: inMinutes(-60) })] } })
@@ -1546,8 +1549,9 @@ try {
   }
   const seasonHome = await js(`({ tag: document.getElementById('season-tag')?.textContent, count: document.getElementById('goal-count')?.textContent })`)
   check('T9: the home screen shows season 1 with a goal of 1,000 words', seasonHome.tag === 'Season 1' && seasonHome.count === '0 / 1,000', JSON.stringify(seasonHome))
-  // Only the built-in deck has seasons, and here it is the only deck (after "Reload words"), in the deck order.
-  const seasonLine = builtIn.slowa
+  // Only the built-in deck has seasons, and here it is the only deck (after "Reload words"), in the deck order,
+  // without the basic words (T12).
+  const seasonLine = studied
   const lastOfSeason = Object.fromEntries(seasonLine.slice(0, 999).map((w) => [w.id, [savedCard({ due: inMinutes(5 * 1440) })]]))
   await setSave({ karty: lastOfSeason, pominiete: {} })
   await waitFor(`!!document.getElementById('card') || !!document.getElementById('play-reviews')`, 6000)

@@ -26,6 +26,7 @@ src/                   # the app, Vite builds dist/ from it (root in vite.config
 ├─ app.svelte.js       # control: study, swipes, home screen, menu, decks, adding words, backup, offline
 ├─ ui.svelte.js        # view state ($state), toast, note, flash, messages
 ├─ study.js            # study logic: session, daily limits, review cap, catch-up, time thresholds, stats
+├─ tricky.js           # tricky A2 words that stay in study (A1 and other A2 words of the built-in deck are out)
 ├─ storage.js          # progress in localStorage and the backup, SAVE_VERSION
 ├─ database.js         # deck and collision index in IndexedDB
 ├─ collisions.js       # index of similar words (interference for new words)

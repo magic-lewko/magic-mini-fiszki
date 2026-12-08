@@ -324,3 +324,46 @@ test('T8: the "Know" sound goes one semitone up per combo card, up to an octave,
   // A mistake sets the combo to 0, so the sound is back at the bottom. Broken values give the plain sound.
   assert.deepEqual([comboPitch(0), comboPitch(-3), comboPitch(NaN), comboPitch(undefined)], [1, 1, 1, 1])
 })
+
+// T12: the basic levels (A1, A2) of the built-in deck are out of study, except the tricky A2 words.
+const leveled = (list) => list.map(([id, poziom, talia = s.BUILT_IN_DECK]) => ({ id, w: id, pl: `pl ${id}`, poziom, talia }))
+
+test('T12: basic words of the built-in deck do not come in, tricky A2, higher levels and own words do', () => {
+  const words = leveled([['the', 'A1'], ['become', 'A2'], ['actually', 'A2'], ['abroad', 'B1'], ['mine', 'A1', 'My list']])
+  const round = s.buildSession({ words, cards: {}, settings: { mowienie: false }, today: null, now: SEASON_NOW, recall })
+  assert.deepEqual(newIn(round, {}).sort(), ['abroad|en', 'actually|en', 'mine|en'])
+  assert.deepEqual(words.map((w) => s.isBasic(w)), [true, true, false, false, false])
+})
+
+test('T12: a started basic word stops coming back, but its card stays in the save untouched', () => {
+  const words = leveled([['the', 'A1'], ['abroad', 'B1']])
+  const due = seasonCard('powtorka', '2026-09-14T10:00:00.000Z')
+  const cards = { 'the|en': due, 'abroad|en': due }
+  const round = s.buildSession({ words, cards, settings: { mowienie: false }, today: null, now: SEASON_NOW, recall })
+  assert.deepEqual(round, ['abroad|en'])
+  assert.equal(cards['the|en'], due, 'the card of the basic word is still there, as it was')
+  const progress = s.deckProgress({ words, cards })
+  assert.deepEqual([progress.total, progress.known], [1, 1], 'the goal and the bar leave the basic word out')
+  assert.deepEqual([s.statistics({ words, cards }).total, s.deckList({ words, cards })[0].total], [1, 1])
+})
+
+test('T12: seasons count only the words that are left, so started basic words do not open a season', () => {
+  const basic = leveled(Array.from({ length: 1200 }, (_, i) => [`a${i}`, 'A1']))
+  const rest = leveled(Array.from({ length: 1500 }, (_, i) => [`b${i}`, 'B1']))
+  const cards = startedFirst(basic, 1200)
+  const state = s.seasonState({ words: [...basic, ...rest], cards })
+  assert.deepEqual([state.season, state.seasons, state.done, state.end], [1, 2, 0, 1000])
+})
+
+test('T12: the real deck keeps the tricky A2 words, B1 and above, and starts with a tricky word', () => {
+  const real = JSON.parse(readFileSync(new URL('./src/public/deck.json', import.meta.url), 'utf8'))
+  const words = real.slowa.map((w) => ({ ...w, talia: real.nazwa }))
+  const byId = new Map(words.map((w) => [w.id, w]))
+  const kept = words.filter((w) => !s.isBasic(w))
+  assert.ok(kept.every((w) => !['A1'].includes(w.poziom)), 'no A1 word is left')
+  assert.ok(kept.filter((w) => w.poziom === 'A2').length >= 90, 'about a hundred tricky A2 words are left')
+  for (const id of ['actually', 'chef', 'billion', 'whether', 'advice', 'coach']) assert.equal(byId.get(id)?.poziom, 'A2', id)
+  assert.ok(kept.length > 3000 && kept.length < 3500, `${kept.length} words are left`)
+  const round = s.buildSession({ words, cards: {}, settings: { mowienie: false }, today: null, now: SEASON_NOW, recall })
+  assert.equal(byId.get(round[0].split('|')[0]).poziom, 'A2', 'the first new word is a tricky A2 word')
+})
