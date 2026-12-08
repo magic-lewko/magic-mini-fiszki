@@ -22,6 +22,12 @@
   --gold: linear-gradient(135deg, #ffe27a 0%, #ffb02e 100%);
   --margin: 14px;
 
+  /* Where the content may start at the top. In a home screen app iOS 26 and later blurs the page under the status
+     bar, also some way below the safe area (WebKit bug 301994). No CSS turns the blur off: on an iPhone screenshot
+     the page was sharp only from about 36 px under the safe area, so content starts 40 px under it. Without a top
+     inset (a desktop browser, the tests) there is no status bar and no extra space: min() gives 0. */
+  --safe-top: calc(env(safe-area-inset-top) + min(40px, env(safe-area-inset-top) * 100));
+
   /* Times and curves. Sources: Material Design (transitions 200-300 ms), Nielsen (100 ms is the limit
      of "instant"), Kao 2020 (extreme "juice" lowers the experience and inner motivation). */
   --time-tap: 100ms;
@@ -62,15 +68,17 @@ body {
     var(--bg);
 }
 
-/* T6: the status bar strip is the plain background color, then it fades into the glow. Behind all content. */
+/* T6: the strip under the status bar (with the iOS blur zone) is the plain background color, then it fades into the
+   glow. A plain color looks the same blurred, so the blur is not seen. Behind all content (z-index -1). */
 body::before {
   content: '';
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
-  height: calc(env(safe-area-inset-top) + 28px);
-  background: linear-gradient(var(--bg) 0, var(--bg) env(safe-area-inset-top), transparent 100%);
+  z-index: -1;
+  height: calc(var(--safe-top) + 28px);
+  background: linear-gradient(var(--bg) 0, var(--bg) var(--safe-top), transparent 100%);
   pointer-events: none;
 }
 
@@ -148,7 +156,7 @@ p {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 10px;
-  padding: calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-right) + var(--margin))
+  padding: calc(var(--safe-top) + 6px) calc(env(safe-area-inset-right) + var(--margin))
     calc(env(safe-area-inset-bottom) + 10px) calc(env(safe-area-inset-left) + var(--margin));
 }
 
@@ -1370,7 +1378,7 @@ p {
   max-height: none;
   border: 0;
   border-radius: 0;
-  padding-top: env(safe-area-inset-top);
+  padding-top: var(--safe-top);
 }
 
 @keyframes slide-up {
@@ -1792,7 +1800,7 @@ p {
 
 .messages {
   position: fixed;
-  top: calc(env(safe-area-inset-top) + 54px);
+  top: calc(var(--safe-top) + 54px);
   left: 12px;
   right: 12px;
   z-index: 25;
@@ -1830,7 +1838,7 @@ p {
   pointer-events: none;
   position: fixed;
   left: 50%;
-  top: calc(env(safe-area-inset-top) + 58px);
+  top: calc(var(--safe-top) + 58px);
   z-index: 30;
   max-width: calc(100vw - 32px);
   padding: 10px 16px;
