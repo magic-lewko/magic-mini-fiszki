@@ -958,6 +958,38 @@ try {
   check('T4: 80 cards tomorrow (cap 60) show in amber', !!heavyLine && heavyLine.text === '80 cards wait tomorrow.' && heavyLine.heavy && heavyLine.color === 'rgb(255, 200, 61)', JSON.stringify(heavyLine))
   await screenshot('session-end-heavy')
 
+  // --- T8: full dopamine: every grade explodes, XP flies to the counter, x2 explodes over the screen and shakes it ---
+  const twelveDue = Object.fromEntries(IDS.slice(0, 12).map((id, i) => [id, [savedCard({ due: inMinutes(-90 + i) })]]))
+  await setSave({ karty: twelveDue, pominiete: skipAllBut(12) })
+  await waitFor(`!!document.getElementById('card') || !!document.getElementById('play-reviews')`, 6000)
+  if (await js(`!document.getElementById('card')`)) await tap('#play-reviews')
+  await waitForFreshCard()
+  let lastWord = await js(`document.querySelector('#card .word')?.textContent`)
+  await tap('#grade-yes')
+  await wait(60)
+  const boom = await js(`(() => {
+    const b = document.querySelector('.burst')
+    const f = document.querySelector('.floater.fly')
+    return { go: b.classList.contains('go'), tone: b.classList.contains('burst-yes'), sparks: b.querySelectorAll('i').length, rings: b.querySelectorAll('.burst-ring').length, emoji: [...b.querySelectorAll('.burst-emoji')].map((e) => e.textContent).join(''), fly: !!f && f.style.getPropertyValue('--fly-x') !== '', text: f?.textContent }
+  })()`)
+  check('T8: "Know" explodes with 24 sparks, 2 rings and three 🔥, and "+50 XP" flies to the counter', boom.go && boom.tone && boom.sparks === 24 && boom.rings === 2 && boom.emoji === '🔥🔥🔥' && boom.fly && boom.text === '+50 XP', JSON.stringify(boom))
+  // Fast grades, one right after the next card shows: every one counts (AC4).
+  const fastStart = Date.now()
+  for (let i = 0; i < 9; i++) {
+    const shown = (last) => `(() => { const k = document.getElementById('card'); return !!k && !k.className.includes('fly-out') && document.querySelector('#card .word')?.textContent !== ${JSON.stringify(last)} })()`
+    await waitFor(shown(lastWord), 3000)
+    lastWord = await js(`document.querySelector('#card .word')?.textContent`)
+    await tap('#grade-yes')
+  }
+  const fastMs = Date.now() - fastStart
+  await wait(80)
+  const megaState = await js(`({ mega: document.querySelector('.mega-burst').classList.contains('go'), shake: document.getElementById('stage').classList.contains('shake'), fire: !!document.querySelector('#hud-combo .hud-fire'), combo: document.querySelector('#hud-combo .hud-combo-count')?.textContent, shout: [...document.querySelectorAll('.floater.big')].map((e) => e.textContent).join(' ') })`)
+  check('T8: the 10th card in a row explodes over the whole screen, shakes it, shouts "COMBO x2!" and the combo burns', megaState.mega && megaState.shake && megaState.fire && megaState.combo === '10' && megaState.shout.includes('COMBO x2!'), JSON.stringify(megaState))
+  const fastGraded = Object.values((await saved()).historia || {}).reduce((sum, day) => sum + (day.oceny || 0), 0)
+  check(`T8: 10 fast grades all count (${fastMs} ms for the last 9)`, fastGraded >= 10, `graded in history: ${fastGraded}`)
+  await screenshot('combo-x2')
+  await waitFor(`!document.getElementById('win')`, 6000)
+
   // --- C: answer time, counted without anything on the screen ---
   await setSave({ karty: { [IDS[0]]: [savedCard({ due: inMinutes(-60) })], [IDS[1]]: [savedCard({ due: inMinutes(-50) })] }, pominiete: skipAllBut(2) })
   await waitFor(`!!document.getElementById('card')`)
@@ -1197,7 +1229,7 @@ try {
   })()`)
   check(
     'F: the deck bar has a fill of known words and a lighter part of solid words, no digits on the screen',
-    bar.text === '' && bar.known > bar.solid && bar.solid > 0 && /Known 380 of \d+ words of the goal, solid 62/.test(bar.label),
+    bar.text === '' && bar.known > bar.solid && bar.solid > 0 && /Done 380 of \d+ words of the goal, solid 62/.test(bar.label),
     JSON.stringify(bar),
   )
 
@@ -1259,6 +1291,8 @@ try {
     return ['--time-reveal', '--time-fly-out', '--time-enter', '--time-micro'].map((n) => s.getPropertyValue(n).trim())
   })()`)
   check('reduced-motion: all times go down to 80 ms', times.every((t) => parseInt(t, 10) <= 80), times.join(', '))
+  const calm = await js(`({ burst: getComputedStyle(document.querySelector('.burst')).display, mega: getComputedStyle(document.querySelector('.mega-burst')).display, shake: getComputedStyle(document.getElementById('stage')).animationName })`)
+  check('T8 reduced-motion: no explosions and no shake, only the short color flash stays', calm.burst === 'none' && calm.mega === 'none' && calm.shake === 'none', JSON.stringify(calm))
   for (const direction of ['right', 'left', 'up', 'down']) {
     const probe = await flyOutProbe(direction)
     check(`reduced-motion: the fly-out "${direction}" turns into an opacity change`, probe.name === 'card-fade' && probe.time === '0.08s', JSON.stringify(probe))
@@ -1502,6 +1536,39 @@ try {
     await screenshot('meanings')
     await key('Escape')
   }
+
+  // --- T9: seasons of 1000 words: the goal is the season, and its last word opens the next one ---
+  await setSave({ karty: {}, pominiete: {} })
+  await waitFor(`!!document.getElementById('season-tag') || !!document.getElementById('card')`, 6000)
+  if (await js(`!!document.getElementById('card')`)) {
+    await tap('#card .close')
+    await waitFor(`!!document.getElementById('season-tag')`, 4000)
+  }
+  const seasonHome = await js(`({ tag: document.getElementById('season-tag')?.textContent, count: document.getElementById('goal-count')?.textContent })`)
+  check('T9: the home screen shows season 1 with a goal of 1,000 words', seasonHome.tag === 'Season 1' && seasonHome.count === '0 / 1,000', JSON.stringify(seasonHome))
+  // Only the built-in deck has seasons, and here it is the only deck (after "Reload words"), in the deck order.
+  const seasonLine = builtIn.slowa
+  const lastOfSeason = Object.fromEntries(seasonLine.slice(0, 999).map((w) => [w.id, [savedCard({ due: inMinutes(5 * 1440) })]]))
+  await setSave({ karty: lastOfSeason, pominiete: {} })
+  await waitFor(`!!document.getElementById('card') || !!document.getElementById('play-reviews')`, 6000)
+  if (await js(`!document.getElementById('card')`)) await tap('#play-reviews')
+  await waitForFreshCard()
+  const seasonWord = await js(`document.querySelector('#card .word')?.textContent`)
+  check('T9: the next new word is the last one of season 1', seasonWord === seasonLine[999].w, `${seasonWord} / expected ${seasonLine[999].w}`)
+  await revealAndGrade('right')
+  check('T9: the last word of the season shows "Season 2 unlocked!"', await waitFor(`document.getElementById('win')?.innerText.includes('Season 2 unlocked!')`, 4000), await js(`document.getElementById('win')?.innerText || 'no win'`))
+  await screenshot('season-win')
+  await waitFor(`!document.getElementById('win')`, 6000)
+  await key('Escape')
+  // Throwing the last word of the season in the trash closes the season too, with the same win.
+  await setSave({ karty: lastOfSeason, pominiete: {} })
+  await waitFor(`!!document.getElementById('card') || !!document.getElementById('play-reviews')`, 6000)
+  if (await js(`!document.getElementById('card')`)) await tap('#play-reviews')
+  await waitForFreshCard()
+  await tap('#grade-discard')
+  check('T9: trashing the last word of the season also shows "Season 2 unlocked!"', await waitFor(`document.getElementById('win')?.innerText.includes('Season 2 unlocked!')`, 4000), await js(`document.getElementById('win')?.innerText || 'no win'`))
+  await waitFor(`!document.getElementById('win')`, 6000)
+  await key('Escape')
 
   check('no JS errors in the console', consoleErrors.length === 0, consoleErrors.join(' | '))
 } catch (error) {

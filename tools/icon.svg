@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- The app icon: a tilted white card with a gold lightning bolt on a violet to pink gradient.
+       A full-bleed square with no transparency: iOS rounds the corners itself.
+       node tools/icons.mjs renders it to the PNG icons in src/public/. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b55ff"/><stop offset="1" stop-color="#ff3d8b"/></linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#ffe27a" stop-opacity="0.85"/><stop offset="1" stop-color="#ffe27a" stop-opacity="0"/></radialGradient>
+    <linearGradient id="bolt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff27a"/><stop offset="0.55" stop-color="#ffc83d"/><stop offset="1" stop-color="#ff9a1f"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="245.76" fill="url(#glow)" opacity="0.6"/>
+  <!-- The card and its shadow -->
+  <g transform="rotate(-9 256 256)">
+    <rect x="140.8" y="99.84" width="256" height="348.16" rx="46.08" fill="#2b0f5e" opacity="0.35"/>
+    <rect x="128" y="81.92" width="256" height="348.16" rx="46.08" fill="#ffffff"/>
+  </g>
+  <!-- The bolt: a dark outline under a gold fill -->
+  <polygon points="281.6,40.96 363.52,40.96 291.84,204.8 378.88,204.8 204.8,476.16 240.64,296.96 143.36,296.96" fill="#2b0f5e" stroke="#2b0f5e" stroke-width="35.84" stroke-linejoin="round"/>
+  <polygon points="281.6,40.96 363.52,40.96 291.84,204.8 378.88,204.8 204.8,476.16 240.64,296.96 143.36,296.96" fill="url(#bolt)" stroke="url(#bolt)" stroke-width="7.68" stroke-linejoin="round"/>
+</svg>

@@ -15,7 +15,8 @@
 
   function statSentences(state, stats, now) {
     const p = deckProgress()
-    const sentences = [`You know ${p.known} of ${p.total} words, ${p.solid} solid. Goal: ${p.goal} words.`]
+    const seasonGoal = p.season ? `Season ${p.season} of ${p.seasons}: ${p.goal} words.` : `Goal: ${p.goal} words.`
+    const sentences = [`You know ${p.known} of ${p.total} words, ${p.solid} solid. ${seasonGoal}`]
     const week = study.cardsThisWeek(state.historia, now)
     if (week) sentences.push(`This week ${count(week, 'card', 'cards')}.`)
     // The daily goal has its ring on the home screen; here it is one sentence.

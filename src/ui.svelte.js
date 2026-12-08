@@ -46,6 +46,9 @@ class ViewState {
   hud = $state.raw(null)
   floaters = $state.raw([])
   burst = $state.raw({ nr: 0, tone: 'yes' })
+  // T8: the big combo explosion over the whole screen (nr starts it again) and the screen shake (nr too).
+  mega = $state.raw({ nr: 0 })
+  shake = $state.raw({ nr: 0 })
   win = $state.raw(null)
 
   // The card on the study screen and its visual state (classes, movement under the finger).

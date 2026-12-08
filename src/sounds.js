@@ -49,13 +49,18 @@ const SOUNDS = {
 
 export const SOUND_NAMES = Object.keys(SOUNDS)
 
-export function playSound(name) {
+// T8: "Know" goes one semitone up with every card of the combo, up to one octave, and drops back after a mistake
+// (the combo is 0 again). A pure function, so a test can check the steps.
+export const COMBO_PITCH_STEPS = 12
+export const comboPitch = (combo) => 2 ** (Math.min(Math.max(0, Math.floor(Number(combo) || 0)), COMBO_PITCH_STEPS) / 12)
+
+export function playSound(name, pitch = 1) {
   const list = SOUNDS[name]
   if (!list) return
   try {
     const ctx = audio()
     if (!ctx) return
-    for (const t of list) tone(ctx, t)
+    for (const t of list) tone(ctx, pitch === 1 ? t : { ...t, freq: t.freq * pitch, slideTo: t.slideTo ? t.slideTo * pitch : 0 })
   } catch {
     // no audio on this device: study goes on in silence
   }

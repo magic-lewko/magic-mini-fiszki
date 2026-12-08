@@ -33,8 +33,12 @@ export const DAILY_GOAL_OPTIONS = [30, 60, 100, 150, 200, 300]
 // Study goes in rounds of 10 cards with no daily limit: after each round a short win, then the next one by itself.
 // The user ends with the cross.
 export const ROUND_SIZE = 10
-// The main goal on the screen: the first 3000 words of the deck (A1-B1), enough to talk freely. The rest is a bonus.
-export const GOAL_WORDS = 3000
+// T9: the built-in deck is played in seasons of this many words, the most common first (the deck order). The goal on
+// the screen is the end of the current season, so the number to beat is 1000 and not 5000.
+export const SEASON_WORDS = 1000
+// The name of the built-in deck (`nazwa` in src/public/deck.json, made by deck/build.mjs). Only this deck has seasons:
+// own words (pasted text, other decks) are always open.
+export const BUILT_IN_DECK = 'English 5000'
 // Known words that get a big celebration.
 export const MILESTONES = [50, 100, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000]
 // Saved setting values, kept as they are stored on the phone: none, length, first letter.
@@ -261,11 +265,34 @@ export function knownCard(card, key, now = new Date()) {
   return { ...card, stan: 'powtorka', krok: 0, termin: fuzzDue(key, due, now) }
 }
 
-// Progress of the whole deck and of the 3000 words goal.
+// Seasons (T9). The built-in deck, when it is in study and bigger than one season, is played in seasons: season n
+// opens its first n * SEASON_WORDS words in the deck order. `done` is the words of the deck that are started or
+// skipped, and every SEASON_WORDS of them open the next season. So the season comes from the progress itself and needs
+// no saved field (someone with 3000 started words is in season 4 at once), and resetting or restoring one early word
+// does not take a season back. Seasons only limit new words: a word that already has progress keeps coming back in
+// reviews, wherever it stands in the deck.
+export function seasonState({ words, cards, skipped, disabledDecks }) {
+  const line = disabledSet(disabledDecks).has(BUILT_IN_DECK) ? [] : words.filter((w) => deckOfWord(w) === BUILT_IN_DECK)
+  if (line.length <= SEASON_WORDS) return { season: 0, seasons: 0, end: 0, done: 0, solid: 0, locked: new Set() }
+  let done = 0
+  let solid = 0
+  for (const w of line) {
+    const en = cards[cardKey(w.id, 'en')]
+    if (!isNew(en) || isSkipped(skipped, w.id)) done += 1
+    if (!isNew(en) && en.stabilnosc >= SOLID_DAYS) solid += 1
+  }
+  const seasons = Math.ceil(line.length / SEASON_WORDS)
+  const season = Math.min(Math.floor(done / SEASON_WORDS) + 1, seasons)
+  const end = Math.min(season * SEASON_WORDS, line.length)
+  // `locked`: the words that cannot come in as new yet.
+  return { season, seasons, end, done, solid, locked: new Set(line.slice(end).map((w) => w.id)) }
+}
+
+// Progress of the whole deck and of the goal: the end of the current season (T9), or the whole deck when it has no seasons.
 // The bar fill is known words (the EN card is not new), the lighter part inside is solid words
 // (stability of at least SOLID_DAYS days). Skipped words count too: knowledge stays knowledge,
 // and "Skip" only says there is no point in reviewing them.
-export function deckProgress({ words, cards, disabledDecks }) {
+export function deckProgress({ words, cards, disabledDecks, skipped }) {
   const disabled = disabledSet(disabledDecks)
   let known = 0
   let solid = 0
@@ -278,18 +305,27 @@ export function deckProgress({ words, cards, disabledDecks }) {
     known += 1
     if (en.stabilnosc >= SOLID_DAYS) solid += 1
   }
-  // The goal is the first GOAL_WORDS words (or the whole deck when it is smaller), and known words above it are a bonus.
-  const goal = Math.min(GOAL_WORDS, total)
+  // The goal is the end of the current season, counted in started or skipped words of the built-in deck, the same
+  // count that opens the next season. With no seasons it is the whole deck in known words. Known words above a reached
+  // goal are a bonus.
+  const seasons = seasonState({ words, cards, skipped, disabledDecks })
+  const goal = seasons.season ? seasons.end : total
+  const goalDone = Math.min(seasons.season ? seasons.done : known, goal)
+  const goalSolid = Math.min(seasons.season ? seasons.solid : solid, goal)
   return {
+    season: seasons.season,
+    seasons: seasons.seasons,
     known,
     solid,
     total,
     knownRatio: total ? known / total : 0,
     solidRatio: total ? solid / total : 0,
     goal,
-    goalRatio: goal ? Math.min(known, goal) / goal : 0,
-    solidGoalRatio: goal ? Math.min(solid, goal) / goal : 0,
-    bonus: Math.max(0, known - goal),
+    goalDone,
+    goalSolid,
+    goalRatio: goal ? goalDone / goal : 0,
+    solidGoalRatio: goal ? goalSolid / goal : 0,
+    bonus: goal && goalDone >= goal ? Math.max(0, known - goal) : 0,
     nextMilestone: MILESTONES.find((m) => m > known && m <= total) ?? 0,
   }
 }
@@ -511,6 +547,10 @@ export function buildSession({
   const allowed = newCardsAllowed(catchUp)
   const limits = { en: allowed ? Infinity : 0, pl: allowed && s.mowienie ? MAX_SPEAKING_NEW_PER_ROUND : 0 }
   const addedNew = new Set()
+  // T9: new words only from the open seasons. When the rest of the season is blocked only by interference, the next
+  // free words in the deck order come in, so the end of a season never leaves the player with nothing new for days.
+  const seasons = seasonState({ words, cards, skipped, disabledDecks })
+  let blockedInSeason = 0
 
   for (const w of words) {
     if (result.length >= max || limits.pl <= 0) break
@@ -521,19 +561,25 @@ export function buildSession({
       limits.pl -= 1
     }
   }
-  for (const w of words) {
-    if (result.length >= max || limits.en <= 0) break
-    if (!available.has(w.id)) continue
-    const enKey = cardKey(w.id, 'en')
-    if (!isNew(cards[enKey])) continue
-    // A similar word waits for another day: we take the next one from the list instead of blocking the whole queue.
-    if (collidesNow({ collisions, id: w.id, cards, now, skipped, available })) continue
-    // The same for a partner that joined this same session a moment ago.
-    if (collisions?.[w.id]?.some((other) => addedNew.has(other))) continue
-    result.push(enKey)
-    addedNew.add(w.id)
-    limits.en -= 1
+  const addNewWords = (open) => {
+    for (const w of words) {
+      if (result.length >= max || limits.en <= 0) break
+      if (!available.has(w.id) || !open(w.id)) continue
+      const enKey = cardKey(w.id, 'en')
+      if (!isNew(cards[enKey])) continue
+      // A similar word waits for another day: we take the next one from the list instead of blocking the whole queue.
+      // The same for a partner that joined this same session a moment ago.
+      if (collidesNow({ collisions, id: w.id, cards, now, skipped, available }) || collisions?.[w.id]?.some((other) => addedNew.has(other))) {
+        blockedInSeason += 1
+        continue
+      }
+      result.push(enKey)
+      addedNew.add(w.id)
+      limits.en -= 1
+    }
   }
+  addNewWords((id) => !seasons.locked.has(id))
+  if (!addedNew.size && blockedInSeason) addNewWords(() => true)
   if (!result.length) return learnAheadCards({ words, cards, settings: s, now, skipped, disabledDecks }).slice(0, max)
   return result
 }

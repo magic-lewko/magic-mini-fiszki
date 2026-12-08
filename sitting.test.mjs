@@ -2,6 +2,7 @@
 // A word in its learning steps must come back in the same sitting, also after "Don't know" on the last card.
 process.env.TZ = 'Europe/Warsaw'
 
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { nowaKarta as newFsrsCard, przypomnienie as recall } from './lib/fsrs.mjs'
@@ -10,6 +11,8 @@ import * as s from './src/study.js'
 
 const SECONDS_PER_CARD = 5
 const deck = (n) => Array.from({ length: n }, (_, i) => ({ id: `w${i}`, w: `word${i}`, pl: `slowo${i}` }))
+// The built-in deck (T9): only this deck is played in seasons.
+const builtIn = (n) => deck(n).map((w) => ({ ...w, talia: s.BUILT_IN_DECK }))
 
 // The same steps as the app: build a batch, grade every card in it, build the next one with the new time.
 // `gradeFor` decides the grade from the key and how many times the card was already shown in this sitting.
@@ -125,20 +128,26 @@ test('T2: a sitting goes on in rounds of 10 with no daily limit, and the counter
   assert.ok(s.buildSession({ words, cards, settings: { mowienie: false }, today: null, now: time, recall }).length > 0, 'and it still goes on')
 })
 
-test('T2: the goal is 3000 words, known words above it are a bonus, milestones on the way', () => {
-  const big = deck(5000)
+test('T9: the goal is the end of the current season of 1000 words, milestones on the way', () => {
+  const big = builtIn(5000)
   const knownCard = { stan: 'powtorka', termin: '2027-01-01T00:00:00.000Z', stabilnosc: 5, trudnosc: 5, powtorki: 2, pomylki: 0, krok: 0, ostatnio: '', wprowadzono: '' }
   const cardsFor = (n) => Object.fromEntries(big.slice(0, n).map((w) => [`${w.id}|en`, knownCard]))
   const start = s.deckProgress({ words: big, cards: cardsFor(412) })
-  assert.equal(s.GOAL_WORDS, 3000)
-  assert.equal(start.goal, 3000)
-  assert.equal(start.goalRatio, 412 / 3000)
+  assert.equal(s.SEASON_WORDS, 1000)
+  assert.deepEqual([start.season, start.seasons, start.goal, start.goalDone], [1, 5, 1000, 412])
+  assert.equal(start.goalRatio, 412 / 1000)
   assert.equal(start.bonus, 0)
   assert.equal(start.nextMilestone, 500)
+  // 999 started: still season 1. The 1000th opens season 2 and the goal jumps to 2000.
+  assert.equal(s.deckProgress({ words: big, cards: cardsFor(999) }).season, 1)
+  const second = s.deckProgress({ words: big, cards: cardsFor(1000) })
+  assert.deepEqual([second.season, second.goal, second.goalRatio], [2, 2000, 0.5])
+  // Someone who already started 3120 words is in season 4 at once.
   const past = s.deckProgress({ words: big, cards: cardsFor(3120) })
-  assert.equal(past.goalRatio, 1)
-  assert.equal(past.bonus, 120)
+  assert.deepEqual([past.season, past.goal, past.goalRatio, past.bonus], [4, 4000, 3120 / 4000, 0])
   assert.equal(past.nextMilestone, 3500)
+  // All started: the last season, the goal is the whole deck.
+  assert.deepEqual([s.deckProgress({ words: big, cards: cardsFor(5000) }).season, s.deckProgress({ words: big, cards: cardsFor(5000) }).goal], [5, 5000])
   // A smaller deck is a goal by itself.
   assert.equal(s.deckProgress({ words: deck(40), cards: {} }).goal, 40)
   assert.equal(s.milestoneReached(49, 50), 50)
@@ -208,4 +217,110 @@ test('T3: the daily goal counts today\'s grades against the goal from the settin
   assert.equal(s.xpToday(history, now), 1200)
   assert.equal(s.xpToday({}, now), 0)
   assert.deepEqual(s.DAILY_GOAL_OPTIONS, [30, 60, 100, 150, 200, 300])
+})
+
+// --- T9: seasons of 1000 words ---
+
+const seasonCard = (state = 'powtorka', due = '2027-01-01T00:00:00.000Z') => ({ stan: state, termin: due, stabilnosc: 5, trudnosc: 5, powtorki: 2, pomylki: 0, krok: 0, ostatnio: '', wprowadzono: '2026-01-01T00:00:00.000Z' })
+const startedFirst = (list, n) => Object.fromEntries(list.slice(0, n).map((w) => [`${w.id}|en`, seasonCard()]))
+const SEASON_NOW = new Date(2026, 8, 15, 10, 0)
+const newIn = (keys, cards) => keys.filter((k) => !cards[k] || cards[k].stan === 'nowa')
+
+test('T9: new words come only from the current season, never from the next one', () => {
+  const big = builtIn(5000)
+  const cards = startedFirst(big, 999)
+  const round = s.buildSession({ words: big, cards, settings: { mowienie: false }, today: null, now: SEASON_NOW, recall })
+  // One word is left in season 1: number 1000 (w999). Word 1001 (w1000) is locked.
+  assert.deepEqual(newIn(round, cards), ['w999|en'])
+  assert.ok(s.seasonState({ words: big, cards }).locked.has('w1000'))
+  // With w999 started, season 2 opens and its words come in.
+  const next = { ...cards, 'w999|en': seasonCard() }
+  const round2 = s.buildSession({ words: big, cards: next, settings: { mowienie: false }, today: null, now: SEASON_NOW, recall })
+  assert.equal(newIn(round2, next)[0], 'w1000|en')
+})
+
+test('T9: a skipped word counts as done for the season', () => {
+  const big = builtIn(3000)
+  const cards = startedFirst(big, 990)
+  const skipped = Object.fromEntries(big.slice(990, 1000).map((w) => [w.id, '2026-09-15']))
+  assert.equal(s.seasonState({ words: big, cards }).season, 1)
+  assert.equal(s.seasonState({ words: big, cards, skipped }).season, 2)
+})
+
+test('T9: words with progress outside the season keep coming back in reviews', () => {
+  const big = builtIn(5000)
+  const cards = { ...startedFirst(big, 10), 'w2500|en': seasonCard('powtorka', '2026-09-14T10:00:00.000Z') }
+  const round = s.buildSession({ words: big, cards, settings: { mowienie: false }, today: null, now: SEASON_NOW, recall })
+  assert.equal(round[0], 'w2500|en', 'the due review comes first, although it is in season 3')
+  assert.ok(round.slice(1).every((k) => Number(k.slice(1, k.indexOf('|'))) < 1000), 'and new words are from season 1')
+})
+
+test('T9: when the rest of the season is blocked by interference, the next free words in the deck order come in', () => {
+  const big = builtIn(2000)
+  const cards = { ...startedFirst(big, 999), 'w5|en': seasonCard('nauka', '2026-09-16T10:00:00.000Z') }
+  const collisions = { w999: ['w5'], w5: ['w999'] }
+  const round = s.buildSession({ words: big, cards, settings: { mowienie: false }, today: null, now: SEASON_NOW, recall, collisions })
+  assert.ok(!round.includes('w999|en'), 'w999 waits because of w5')
+  assert.equal(newIn(round, cards)[0], 'w1000|en', 'so a word from season 2 comes instead of nothing')
+})
+
+test('T9: only the built-in deck has seasons, own decks are always open, also big ones', () => {
+  assert.equal(s.BUILT_IN_DECK, JSON.parse(readFileSync(new URL('./src/public/deck.json', import.meta.url), 'utf8')).nazwa)
+  assert.deepEqual([s.deckProgress({ words: deck(40), cards: {} }).season, s.deckProgress({ words: deck(40), cards: {} }).goal], [0, 40])
+  // A big own deck (a pasted list of 1500 words) has no seasons either.
+  const bigOwn = deck(1500).map((w) => ({ ...w, talia: 'My list' }))
+  assert.deepEqual([s.seasonState({ words: bigOwn, cards: {} }).season, s.deckProgress({ words: bigOwn, cards: {} }).goal], [0, 1500])
+  const big = builtIn(1500)
+  const own = [{ id: 'mine1', w: 'mine', pl: 'moje', talia: 'Mine' }]
+  const state = s.seasonState({ words: [...big, ...own], cards: {} })
+  assert.deepEqual([state.season, state.seasons, state.end], [1, 2, 1000])
+  assert.ok(!state.locked.has('mine1'))
+  // A turned off big deck has no seasons.
+  assert.equal(s.seasonState({ words: [...big, ...own], cards: {}, disabledDecks: ['English 5000'] }).season, 0)
+})
+
+test('T9: resetting or restoring one early word does not take a season back', () => {
+  const big = builtIn(3000)
+  const cards = startedFirst(big, 2100)
+  assert.equal(s.seasonState({ words: big, cards }).season, 3)
+  // Word 120 reset: 2099 words done, still season 3, and word 120 comes back first among the new words.
+  const reset = { ...cards }
+  delete reset['w120|en']
+  assert.deepEqual([s.seasonState({ words: big, cards: reset }).season, s.deckProgress({ words: big, cards: reset }).goal], [3, 3000])
+  const round = s.buildSession({ words: big, cards: reset, settings: { mowienie: false }, today: null, now: SEASON_NOW, recall })
+  assert.equal(newIn(round, reset)[0], 'w120|en')
+  // The same with interference on word 120: the other words of season 3 still come in.
+  const busy = { ...reset, 'w5|en': seasonCard('nauka', '2026-09-16T10:00:00.000Z') }
+  const blocked = s.buildSession({ words: big, cards: busy, settings: { mowienie: false }, today: null, now: SEASON_NOW, recall, collisions: { w120: ['w5'], w5: ['w120'] } })
+  assert.equal(newIn(blocked, busy)[0], 'w2100|en')
+})
+
+test('T9: the season counter counts started and skipped words of the built-in deck, not own words', () => {
+  const big = builtIn(5000)
+  // 699 started and 300 skipped: one word is left, and the counter says so.
+  const cards = startedFirst(big, 699)
+  const skipped = Object.fromEntries(big.slice(699, 999).map((w) => [w.id, '2026-09-15']))
+  const almost = s.deckProgress({ words: big, cards, skipped })
+  assert.deepEqual([almost.season, almost.goalDone, almost.goal, almost.known], [1, 999, 1000, 699])
+  // The last one opens season 2: 1000 of 2000, so 1000 new words to go.
+  const next = s.deckProgress({ words: big, cards: { ...cards, 'w999|en': seasonCard() }, skipped })
+  assert.deepEqual([next.season, next.goalDone, next.goal, next.goal - next.goalDone], [2, 1000, 2000, 1000])
+  // 200 started words of an own list do not fill the season and give no bonus.
+  const own = deck(200).map((w) => ({ ...w, id: `own${w.id}`, talia: 'My list' }))
+  const ownCards = Object.fromEntries(own.map((w) => [`${w.id}|en`, seasonCard()]))
+  const mixed = s.deckProgress({ words: [...big, ...own], cards: ownCards })
+  assert.deepEqual([mixed.season, mixed.goalDone, mixed.known, mixed.bonus], [1, 0, 200, 0])
+})
+
+// --- T8: the "Know" sound climbs with the combo ---
+
+test('T8: the "Know" sound goes one semitone up per combo card, up to an octave, and back down after a mistake', async () => {
+  const { comboPitch, COMBO_PITCH_STEPS } = await import('./src/sounds.js')
+  const steps = Array.from({ length: 16 }, (_, combo) => comboPitch(combo))
+  assert.equal(steps[0], 1)
+  for (let i = 1; i <= COMBO_PITCH_STEPS; i++) assert.ok(steps[i] > steps[i - 1], `combo ${i} is higher than ${i - 1}`)
+  assert.ok(Math.abs(steps[12] - 2) < 1e-9, 'combo 12 is one octave up')
+  assert.equal(steps[15], steps[12], 'and it stays there')
+  // A mistake sets the combo to 0, so the sound is back at the bottom. Broken values give the plain sound.
+  assert.deepEqual([comboPitch(0), comboPitch(-3), comboPitch(NaN), comboPitch(undefined)], [1, 1, 1, 1])
 })

@@ -27,7 +27,7 @@
   --time-tap: 100ms;
   --time-reveal: 180ms;
   --time-fly-out: 220ms;
-  --time-enter: 220ms;
+  --time-enter: 320ms;
   --time-micro: 350ms;
   --time-end: 520ms;
   --ease-in: cubic-bezier(0, 0, 0.2, 1);
@@ -364,10 +364,22 @@ p {
   animation: enter var(--time-enter) var(--ease-in);
 }
 
+/* T8: the next card jumps in with a spring: a little too far, then it settles. */
 @keyframes enter {
-  from {
-    transform: translateY(36px) scale(0.98);
+  0% {
+    transform: translateY(44px) scale(0.9);
     opacity: 0;
+  }
+  55% {
+    transform: translateY(-6px) scale(1.025);
+    opacity: 1;
+  }
+  80% {
+    transform: translateY(2px) scale(0.995);
+  }
+  100% {
+    transform: none;
+    opacity: 1;
   }
 }
 
@@ -425,14 +437,14 @@ p {
 
 @keyframes fly-out-right {
   to {
-    transform: translateX(125%) rotate(12deg);
+    transform: translateX(130%) translateY(-6%) rotate(20deg) scale(1.04);
     opacity: 0;
   }
 }
 
 @keyframes fly-out-left {
   to {
-    transform: translateX(-125%) rotate(-12deg);
+    transform: translateX(-130%) translateY(4%) rotate(-20deg) scale(0.96);
     opacity: 0;
   }
 }
@@ -1236,6 +1248,40 @@ p {
 @keyframes play-glow {
   50% {
     box-shadow: 0 18px 22px -18px rgba(232, 62, 140, 1);
+  }
+}
+
+/* T8: a shine runs over Play every few seconds, so it keeps calling. */
+.button.play {
+  position: relative;
+  overflow: hidden;
+}
+
+.button.play::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  transform: translateX(-150%) skewX(-20deg);
+  animation: play-shine 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.button.play:disabled::after {
+  display: none;
+}
+
+@keyframes play-shine {
+  0%,
+  55% {
+    transform: translateX(-150%) skewX(-20deg);
+  }
+  85%,
+  100% {
+    transform: translateX(350%) skewX(-20deg);
   }
 }
 
@@ -2101,18 +2147,19 @@ p {
   box-shadow: 0 0 8px rgba(52, 227, 164, 0.55);
 }
 
-/* While a win is on the screen, the XP texts under it would show through, so they hide. */
-body:has(.win) .floaters {
+/* While a win is on the screen, the XP texts under it would show through, so they hide. The combo shout stays over
+   the win (T8): x2, x3 and x4 always come with the 10th card of a round, so it would never be seen otherwise. */
+body:has(.win) .floater:not(.big) {
   visibility: hidden;
 }
 
 /* "+50 XP" rising from the middle of the card. */
 .floaters {
-  position: absolute;
+  position: fixed;
   left: 0;
   right: 0;
   top: 32%;
-  z-index: 8;
+  z-index: 31;
   display: grid;
   justify-items: center;
   pointer-events: none;
@@ -2179,8 +2226,11 @@ body:has(.win) .floaters {
   }
 }
 
-/* A burst of ten sparks from the middle of the card in the grade color. */
-.burst {
+/* T8: a grade explosion from the middle of the card in the grade color: 24 sparks (dots and stars), two shock rings and
+   three grade emojis. "Know" flies the farthest, "Don't know" is smaller. Nothing here catches touch, and only transform
+   and opacity move, so it stays smooth on the iPhone. */
+.burst,
+.mega-burst {
   position: absolute;
   left: 50%;
   top: 45%;
@@ -2188,41 +2238,376 @@ body:has(.win) .floaters {
   width: 0;
   height: 0;
   pointer-events: none;
+  --power: 1;
+  --spark: var(--know);
 }
 
-.burst i {
+.burst.burst-no {
+  --power: 0.6;
+  --spark: var(--dont-know);
+}
+
+.burst.burst-almost {
+  --power: 0.8;
+  --spark: var(--almost);
+}
+
+.burst i,
+.mega-burst i {
   position: absolute;
-  left: -6px;
-  top: -6px;
-  width: 12px;
-  height: 12px;
+  left: calc(var(--size) / -2);
+  top: calc(var(--size) / -2);
+  width: var(--size);
+  height: var(--size);
   border-radius: 50%;
-  background: var(--know);
-  box-shadow: 0 0 10px currentColor;
+  background: var(--spark);
+  box-shadow: 0 0 10px var(--spark);
   opacity: 0;
-  transform: rotate(var(--angle)) translateY(0);
 }
 
-.burst.burst-no i {
-  background: var(--dont-know);
-}
-
-.burst.burst-almost i {
-  background: var(--almost);
+.burst i.star,
+.mega-burst i.star {
+  left: calc(var(--size) * -0.9);
+  top: calc(var(--size) * -0.9);
+  width: calc(var(--size) * 1.8);
+  height: calc(var(--size) * 1.8);
+  border-radius: 0;
+  background: #fff6c2;
+  clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
 }
 
 .burst.go i {
-  animation: spark 520ms var(--ease-celebrate);
+  animation: spark 620ms var(--ease-celebrate) var(--delay) both;
 }
 
 @keyframes spark {
   0% {
     opacity: 1;
-    transform: rotate(var(--angle)) translateY(0) scale(1);
+    transform: rotate(var(--angle)) translateY(0) scale(1.2);
+  }
+  70% {
+    opacity: 1;
   }
   100% {
     opacity: 0;
-    transform: rotate(var(--angle)) translateY(-130px) scale(0.3);
+    transform: rotate(var(--angle)) translateY(calc(var(--dist) * var(--power) * -1px)) rotate(160deg) scale(0.2);
+  }
+}
+
+.burst-ring {
+  position: absolute;
+  left: -40px;
+  top: -40px;
+  width: 80px;
+  height: 80px;
+  border: 3px solid var(--spark);
+  border-radius: 50%;
+  box-shadow: 0 0 18px var(--spark), inset 0 0 12px var(--spark);
+  opacity: 0;
+}
+
+.burst.go .burst-ring {
+  animation: shock 520ms var(--ease-celebrate) both;
+}
+
+.burst.go .burst-ring.second {
+  animation-delay: 90ms;
+  animation-duration: 640ms;
+}
+
+@keyframes shock {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.2);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(calc(2.8 * var(--power)));
+  }
+}
+
+.burst-emoji {
+  position: absolute;
+  left: -16px;
+  top: -16px;
+  font-size: 32px;
+  font-style: normal;
+  line-height: 1;
+  opacity: 0;
+}
+
+.burst.go .burst-emoji {
+  animation: emoji-pop 760ms var(--ease-celebrate) both;
+}
+
+.burst.go .burst-emoji:nth-of-type(2) {
+  animation-delay: 70ms;
+}
+
+.burst.go .burst-emoji:nth-of-type(3) {
+  animation-delay: 35ms;
+}
+
+@keyframes emoji-pop {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.3);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(calc(var(--x) * 1px), calc(-70px * var(--power))) scale(1.35) rotate(calc(var(--x) * 0.4deg));
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(var(--x) * 2.4px), calc(-170px * var(--power))) scale(0.8) rotate(calc(var(--x) * 1deg));
+  }
+}
+
+/* T8: the big combo explosion: 36 sparks in all the game colors and three rings, over the whole screen. It lives
+   outside #app, fixed to the screen and above the win (z-index 30). */
+.mega-burst {
+  position: fixed;
+  z-index: 31;
+}
+
+.mega-burst i {
+  background: var(--hue);
+  box-shadow: 0 0 14px var(--hue);
+}
+
+.mega-burst i.star {
+  background: var(--hue);
+}
+
+.mega-burst.go i {
+  animation: spark 950ms var(--ease-celebrate) var(--delay) both;
+}
+
+.mega-burst .burst-ring {
+  --spark: var(--combo);
+}
+
+.mega-burst .burst-ring.second {
+  --spark: var(--xp);
+}
+
+.mega-burst .burst-ring.third {
+  --spark: var(--know);
+}
+
+.mega-burst.go .burst-ring {
+  animation: shock-big 720ms var(--ease-celebrate) both;
+}
+
+.mega-burst.go .burst-ring.second {
+  animation-delay: 110ms;
+}
+
+.mega-burst.go .burst-ring.third {
+  animation-delay: 220ms;
+}
+
+@keyframes shock-big {
+  0% {
+    opacity: 1;
+    transform: scale(0.3);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(6.5);
+  }
+}
+
+/* T8: the screen shake of a multiplier rise (x2, x3, x4). Short, so the next swipe is not disturbed. */
+.stage.shake {
+  animation: shake 380ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes shake {
+  10%,
+  90% {
+    transform: translate(-2px, 1px);
+  }
+  20%,
+  80% {
+    transform: translate(4px, -2px);
+  }
+  30%,
+  50%,
+  70% {
+    transform: translate(-8px, 2px) rotate(-0.5deg);
+  }
+  40%,
+  60% {
+    transform: translate(8px, -2px) rotate(0.5deg);
+  }
+}
+
+/* T8: "+50 XP" pops out of the card and flies into the XP counter, which flashes when it lands. */
+.floater.fly {
+  animation: fly-to-xp 640ms cubic-bezier(0.55, 0, 0.3, 1) forwards;
+}
+
+@keyframes fly-to-xp {
+  0% {
+    transform: translate(0, 12px) scale(0.6);
+    opacity: 0;
+  }
+  20% {
+    transform: translate(0, -10px) scale(1.4);
+    opacity: 1;
+  }
+  45% {
+    transform: translate(0, -18px) scale(1.1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--fly-x), var(--fly-y)) scale(0.45);
+    opacity: 0.3;
+  }
+}
+
+/* The combo shout slams into the screen, above the middle, so it never covers the title of a win. */
+.floater.big {
+  margin-top: -80px;
+  font-size: 46px;
+  letter-spacing: 0.02em;
+  filter: drop-shadow(0 0 14px rgba(255, 92, 168, 0.75));
+  animation: slam 1100ms var(--ease-celebrate) forwards;
+}
+
+@keyframes slam {
+  0% {
+    transform: scale(3) rotate(-12deg);
+    opacity: 0;
+  }
+  18% {
+    transform: scale(0.9) rotate(2deg);
+    opacity: 1;
+  }
+  28% {
+    transform: scale(1.08) rotate(-1deg);
+  }
+  36% {
+    transform: scale(1) rotate(0);
+  }
+  80% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-50px) scale(0.9);
+    opacity: 0;
+  }
+}
+
+.hud-xp {
+  position: relative;
+}
+
+/* Only a growing shadow: a shadow never makes the bar wider, so the top never scrolls sideways. */
+.hud-xp-hit {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  animation: xp-hit 420ms ease-out 520ms;
+}
+
+@keyframes xp-hit {
+  0% {
+    opacity: 1;
+    box-shadow: 0 0 0 1px var(--xp), 0 0 10px var(--xp);
+  }
+  100% {
+    opacity: 0;
+    box-shadow: 0 0 0 9px rgba(255, 216, 77, 0), 0 0 26px var(--xp);
+  }
+}
+
+/* The number keeps its size until the "+XP" lands (no backwards fill), then pops. */
+.hud-xp .hud-xp-value {
+  animation: pop 300ms var(--ease-celebrate) 520ms;
+}
+
+/* T8: the combo chip grows with the combo and burns from x2: a flickering flame and a pulsing glow, faster at x4. */
+.hud-combo {
+  position: relative;
+  transform: scale(var(--combo-scale, 1));
+  transform-origin: right center;
+  transition: transform 220ms var(--ease-celebrate), border-color 200ms, color 200ms, box-shadow 200ms;
+}
+
+.hud-fire {
+  display: inline-block;
+  transform-origin: 50% 90%;
+  animation: flicker 420ms ease-in-out infinite alternate;
+}
+
+@keyframes flicker {
+  from {
+    transform: scale(1) rotate(-6deg);
+  }
+  to {
+    transform: scale(1.25) rotate(6deg);
+  }
+}
+
+.hud-combo.x2,
+.hud-combo.x3,
+.hud-combo.x4 {
+  animation: combo-burn 900ms ease-in-out infinite alternate;
+}
+
+.hud-combo.x3 {
+  animation-duration: 650ms;
+}
+
+.hud-combo.x4 {
+  animation-duration: 420ms;
+}
+
+@keyframes combo-burn {
+  from {
+    box-shadow: 0 0 10px rgba(255, 92, 168, 0.45);
+  }
+  to {
+    box-shadow: 0 0 24px rgba(255, 138, 61, 0.9), inset 0 0 6px rgba(255, 216, 77, 0.8);
+  }
+}
+
+/* T8: a round step lights up with a jump and a shine running through it. */
+.round-track i {
+  position: relative;
+  overflow: hidden;
+}
+
+.round-track i.filled {
+  animation: step-pop 380ms var(--ease-celebrate);
+}
+
+.round-track i.filled::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.9), transparent);
+  transform: translateX(-100%);
+  animation: shine 600ms ease-out 80ms;
+}
+
+@keyframes step-pop {
+  40% {
+    transform: scaleY(2);
+  }
+}
+
+@keyframes shine {
+  to {
+    transform: translateX(100%);
   }
 }
 
@@ -2477,6 +2862,29 @@ body:has(.win) .floaters {
 .streak-tile.on .flame {
   fill: #ff8a3d;
   filter: drop-shadow(0 0 8px rgba(255, 138, 61, 0.6));
+  transform-origin: 50% 90%;
+  animation: flicker 700ms ease-in-out infinite alternate;
+}
+
+/* T8: the level badge pops in when it appears and when the count-up reaches a new level. */
+.level-badge {
+  animation: badge-pop 520ms var(--ease-celebrate);
+}
+
+@keyframes badge-pop {
+  0% {
+    transform: scale(0.4) rotate(-12deg);
+  }
+  60% {
+    transform: scale(1.18) rotate(4deg);
+  }
+}
+
+/* While XP and words count up after a sitting, the numbers glow gold. */
+.home.counting .player-xp,
+.home.counting .goal-count {
+  color: var(--xp);
+  text-shadow: 0 0 12px rgba(255, 216, 77, 0.6);
 }
 
 .goal-card {
@@ -2490,21 +2898,42 @@ body:has(.win) .floaters {
   text-align: left;
 }
 
+/* "1,000 / 2,000 words" and the season badge do not fit in one row on a phone: the badge then goes to its own row,
+   and the numbers never break. */
 .goal-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px;
+  gap: 4px 6px;
 }
 
 .goal-count {
-  font-size: 26px;
+  font-size: clamp(20px, 6.6vw, 26px);
   font-weight: 900;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .goal-label {
   color: var(--muted);
   font-weight: 700;
+  white-space: nowrap;
+}
+
+/* T9: the season as a small gold badge at the right of the goal. */
+.season-tag {
+  margin-left: auto;
+  white-space: nowrap;
+  align-self: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .goal-track {
@@ -2608,12 +3037,35 @@ body:has(.win) .floaters {
 /* Reduced motion: colors, numbers and sounds stay, movement goes. Wins and floaters only fade. */
 @media (prefers-reduced-motion: reduce) {
   .confetti,
-  .burst {
+  .burst,
+  .mega-burst,
+  .hud-xp-hit,
+  .button.play::after,
+  .round-track i.filled::after {
     display: none;
   }
   .floater,
-  .floater.big {
+  .floater.big,
+  .floater.fly {
     animation: fade 900ms linear reverse forwards;
+  }
+  .stage.shake,
+  .hud-fire,
+  .hud-combo.x2,
+  .hud-combo.x3,
+  .hud-combo.x4,
+  .round-track i.filled,
+  .streak-tile.on .flame {
+    animation: none;
+  }
+  .hud-combo {
+    transform: none;
+  }
+  .level-badge,
+  .hud-xp .hud-xp-value {
+    animation-name: fade;
+    animation-duration: 80ms;
+    animation-delay: 0ms;
   }
   .win,
   .win-body,

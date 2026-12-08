@@ -1,10 +1,13 @@
 <script>
-  // The home screen (T2, T3): level with its XP bar, the daily goal ring, the streak, the 3000 words goal with the next
+  // The home screen (T2, T3, T9): level with its XP bar, the daily goal ring, the streak, the season goal with the next
   // milestone and the Play button. After a sitting its summary stands above the button. When nothing can be played
   // now, one honest sentence says when cards come back.
-  import { ui } from '../ui.svelte.js'
+  import { Tween } from 'svelte/motion'
+  import { cubicOut } from 'svelte/easing'
+  import { reducedMotion, ui } from '../ui.svelte.js'
   import { endCelebration, startSession } from '../app.svelte.js'
   import { doneForNowText } from '../text.js'
+  import { levelFromXp } from '../study.js'
   import Banners from './Banners.svelte'
 
   let { data } = $props()
@@ -15,6 +18,20 @@
   const hasCards = $derived(data.hasCards)
   const RING = 2 * Math.PI * 24
   const number = (n) => n.toLocaleString('en-GB')
+  // T8: after a sitting XP, the level and the goal words count up from where the sitting started, like a score screen.
+  const COUNT_UP_MS = 1400
+  const COUNT_UP_DELAY_MS = 250
+  const start = (field, now) => (!reducedMotion() && data.summary?.from ? Math.min(data.summary.from[field], now) : now)
+  const xpShown = new Tween(start('xp', data.xpTotal ?? 0), { duration: COUNT_UP_MS, easing: cubicOut })
+  const goalShown = new Tween(start('goalDone', data.progress.goalDone), { duration: COUNT_UP_MS, easing: cubicOut })
+  $effect(() => {
+    const options = reducedMotion() ? { duration: 0 } : { delay: COUNT_UP_DELAY_MS }
+    xpShown.set(data.xpTotal ?? 0, options)
+    goalShown.set(data.progress.goalDone, options)
+  })
+  const shownLevel = $derived(data.xpTotal === undefined ? level : levelFromXp(Math.round(xpShown.current)))
+  const shownGoal = $derived(Math.round(goalShown.current))
+  const countingUp = $derived(Math.round(xpShown.current) !== (data.xpTotal ?? 0) || shownGoal !== p.goalDone)
   const goalLine = $derived(
     p.bonus > 0
       ? `Goal reached! Bonus +${number(p.bonus)}${p.nextMilestone ? ` · next ${number(p.nextMilestone)}` : ''}`
@@ -26,13 +43,13 @@
 
 <!-- The celebration after a sitting can be skipped with a tap anywhere on the screen. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<section class="screen home" class:celebrating={ui.celebrating} onclick={endCelebration}>
+<section class="screen home" class:celebrating={ui.celebrating} class:counting={countingUp} onclick={endCelebration}>
   <div class="player" id="player">
-    <div class="level-badge" aria-hidden="true">{level.level}</div>
+    {#key shownLevel.level}<div class="level-badge" aria-hidden="true">{shownLevel.level}</div>{/key}
     <div class="player-info">
-      <div class="player-title">Level {level.level}</div>
-      <div class="xp-track" role="progressbar" aria-label="XP to the next level" aria-valuemin="0" aria-valuemax={level.needed} aria-valuenow={level.into}><i style:transform={`scaleX(${level.ratio})`}></i></div>
-      <div class="player-xp">{number(level.into)} / {number(level.needed)} XP</div>
+      <div class="player-title">Level {shownLevel.level}</div>
+      <div class="xp-track" role="progressbar" aria-label="XP to the next level" aria-valuemin="0" aria-valuemax={level.needed} aria-valuenow={level.into}><i style:transform={`scaleX(${shownLevel.ratio})`}></i></div>
+      <div class="player-xp">{number(shownLevel.into)} / {number(shownLevel.needed)} XP</div>
     </div>
   </div>
 
@@ -51,9 +68,9 @@
   </div>
 
   <div class="goal-card" id="goal-card">
-    <div class="goal-head"><span class="goal-count" id="goal-count">{number(Math.min(p.known, p.goal))} / {number(p.goal)}</span><span class="goal-label">words</span></div>
-    <div class="deck-track goal-track" role="progressbar" aria-label="Words of the goal" aria-valuemin="0" aria-valuemax={p.goal} aria-valuenow={Math.min(p.known, p.goal)}>
-      <i class="known" style:transform={`scaleX(${p.goalRatio})`}></i><i class="solid" style:transform={`scaleX(${p.solidGoalRatio})`}></i>
+    <div class="goal-head"><span class="goal-count" id="goal-count">{number(shownGoal)} / {number(p.goal)}</span><span class="goal-label">words</span>{#if p.season}<span class="season-tag" id="season-tag">Season {p.season}</span>{/if}</div>
+    <div class="deck-track goal-track" role="progressbar" aria-label="Words of the goal" aria-valuemin="0" aria-valuemax={p.goal} aria-valuenow={p.goalDone}>
+      <i class="known" style:transform={`scaleX(${p.goal ? shownGoal / p.goal : 0})`}></i><i class="solid" style:transform={`scaleX(${p.solidGoalRatio})`}></i>
     </div>
     <div class="goal-line">{goalLine}</div>
   </div>

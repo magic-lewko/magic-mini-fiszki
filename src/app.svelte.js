@@ -10,7 +10,7 @@ import { buildCollisions, indexKey } from './collisions.js'
 import { addDeck, merge, parsePasted } from './words.js'
 import { vibrate } from './haptics.js'
 import { speak } from './speech.js'
-import { playSound } from './sounds.js'
+import { comboPitch, playSound } from './sounds.js'
 import { gradedCard, sessionWithout, sessionWithoutCurrent, sessionWithoutWord } from './grading.js'
 import {
   CARDS_WITH_TIP,
@@ -71,6 +71,7 @@ let sittingSeconds = 0
 let winQueue = []
 let winTimer = 0
 let floaterNr = 0
+let sittingStart = null
 let homeTimer = 0
 
 // Domain data for components (menu, banners). Reading through a getter tracks ui.version, so the view
@@ -191,23 +192,24 @@ async function ensureLibrary() {
 
 // Top bar: the only progress indicator in the whole app (F).
 
-export const deckProgress = () => study.deckProgress({ words, cards: state.karty, disabledDecks: state.ustawienia.wylaczoneTalie })
+export const deckProgress = () =>
+  study.deckProgress({ words, cards: state.karty, disabledDecks: state.ustawienia.wylaczoneTalie, skipped: state.pominiete })
 
-// The goal bar: the fill is known words of the 3000 words goal, the lighter part is solid words
+// The goal bar: the fill is known words of the current season (T9), the lighter part is solid words
 // (stability >= 30 days). The numbers are on the home screen.
 function refreshBar() {
   const p = deckProgress()
   ui.bar = {
     known: p.goalRatio,
     solid: p.solidGoalRatio,
-    label: `Known ${Math.min(p.known, p.goal)} of ${p.goal} words of the goal, solid ${Math.min(p.solid, p.goal)}`,
+    label: `Done ${p.goalDone} of ${p.goal} words of the goal, solid ${p.goalSolid}`,
   }
   return p
 }
 
 // Sounds only when they are on in the settings (T3).
-const sound = (name) => {
-  if (state.ustawienia.dzwieki) playSound(name)
+const sound = (name, pitch = 1) => {
+  if (state.ustawienia.dzwieki) playSound(name, pitch)
 }
 
 // The bar over the card during study (T3): round progress, combo with its multiplier, XP of today and the level.
@@ -234,11 +236,18 @@ function refreshHud() {
   }
 }
 
-// "+50" rises from the card after a grade, a multiplier rise gets a big "x2!".
+// "+50 XP" pops out of the card and flies into the XP counter at the top (T8), a multiplier rise gets a big "x2!".
 function floatText(text, tone, big = false) {
   floaterNr += 1
   const id = floaterNr
-  ui.floaters = [...ui.floaters, { id, text, tone, big }]
+  let fly = null
+  if (!big) {
+    // The way to the XP counter, measured now: the floaters start at the top middle of their box.
+    const box = document.querySelector('.floaters')?.getBoundingClientRect()
+    const target = document.getElementById('hud-xp')?.getBoundingClientRect()
+    if (box && target) fly = { x: Math.round(target.left + target.width / 2 - (box.left + box.width / 2)), y: Math.round(target.top + target.height / 2 - box.top - 16) }
+  }
+  ui.floaters = [...ui.floaters, { id, text, tone, big, fly }]
   setTimeout(() => {
     ui.floaters = ui.floaters.filter((f) => f.id !== id)
   }, FLOATER_MS)
@@ -270,14 +279,23 @@ function roundWin(done) {
   return { ...WINS.round, kind: 'round', title: `Round ${done.round} done`, line: `+${done.roundXp} XP` }
 }
 
+// T9: the last word of a season opens the next one, with the biggest win of all. A grade, a skip or a word marked
+// as known in the list can all close a season.
+function seasonWin(seasonBefore, p) {
+  if (!(p.season > seasonBefore && seasonBefore > 0)) return null
+  return { ...WINS.season, kind: 'season', title: `Season ${p.season} unlocked!`, line: `${p.goal - p.goalDone} new words to go` }
+}
+
 // Wins earned by one grade: compared with the state from before it.
 function winsAfterGrade(before) {
   const wins = []
-  const known = deckProgress().known
-  const milestone = study.milestoneReached(before.known, known)
+  const p = deckProgress()
+  const season = seasonWin(before.season, p)
+  if (season) wins.push(season)
+  const milestone = study.milestoneReached(before.known, p.known)
   if (milestone) {
-    const left = study.GOAL_WORDS - milestone
-    const line = left > 0 ? `${left} to the 3000 words goal` : milestone === study.GOAL_WORDS ? 'Goal reached: you can talk freely' : 'Bonus words'
+    const left = p.goal - p.goalDone
+    const line = left <= 0 ? 'Bonus words' : p.season ? `${left} to finish season ${p.season}` : `${left} to the goal`
     wins.push({ ...WINS.milestone, kind: 'milestone', title: `${milestone} words`, line })
   }
   const level = study.levelFromXp(state.expRazem).level
@@ -379,8 +397,12 @@ export function startSession() {
   }
   session = study.newSession(keys)
   sittingSeconds = 0
+  sittingStart = startOfSitting()
   showCard()
 }
+
+// T8: where a sitting started, so the home screen can count XP and the goal words up from there after it.
+const startOfSitting = () => ({ xp: state.expRazem, goalDone: deckProgress().goalDone })
 
 // Training on cards where the user already made a mistake. Grades do not change card state or due dates.
 export function hardSession() {
@@ -403,6 +425,7 @@ export function hardSession() {
   }
   session = study.newSession(keys, true)
   sittingSeconds = 0
+  sittingStart = startOfSitting()
   showCard()
 }
 
@@ -603,8 +626,10 @@ export function gradeCard(grade) {
   // so keeping references is enough.
   const snapshot = takeSnapshot(key, before)
   // The state before the grade, to see which wins it gives (T3).
+  const progressBefore = deckProgress()
   const was = {
-    known: deckProgress().known,
+    known: progressBefore.known,
+    season: progressBefore.season,
     level: study.levelFromXp(state.expRazem).level,
     goalReached: study.dailyGoal(state.historia, state.ustawienia, now).reached,
   }
@@ -634,20 +659,27 @@ export function gradeCard(grade) {
   const tone = GRADES[finalGrade].tone
   // Feedback after every grade (T3): XP rising from the card, a burst in the grade color, a sound and a vibration.
   // A multiplier rise (x2, x3, x4) and every fifth card in a row get a strong edge flash.
+  // T8: every grade explodes in its color, a multiplier rise (x2, x3, x4) explodes over the whole screen and shakes it,
+  // and every fifth card in a row gets the big explosion with its own shout.
   floatText(`+${session.gained} XP`, tone)
   ui.burst = { nr: ui.burst.nr + 1, tone }
   if (session.multiplierUp) {
     const multiplier = study.comboMultiplier(session.combo)
-    floatText(`Combo x${multiplier}!`, 'combo', true)
+    floatText(`COMBO x${multiplier}!`, 'combo', true)
+    ui.mega = { nr: ui.mega.nr + 1 }
+    ui.shake = { nr: ui.shake.nr + 1 }
     sound('multiplier')
     vibrate('combo')
     flash('yes')
   } else if (session.bonus) {
+    floatText(`${session.combo} COMBO!`, 'combo', true)
+    ui.mega = { nr: ui.mega.nr + 1 }
     sound('combo')
     vibrate('combo')
     flash('yes')
   } else {
-    sound({ 1: 'dontKnow', 2: 'almost' }[finalGrade] || 'know')
+    const name = { 1: 'dontKnow', 2: 'almost' }[finalGrade] || 'know'
+    sound(name, name === 'know' ? comboPitch(session.combo) : 1)
     vibrate({ 1: 'dontKnow', 2: 'almost' }[finalGrade] || 'know')
     flash(finalGrade === 1 ? 'no' : 'yes', false)
   }
@@ -709,6 +741,7 @@ export function skipCurrent() {
   const key = study.currentCard(session)
   const { id } = study.splitKey(key)
   const snapshot = { ...takeSnapshot(key, state.karty[key]), skippedId: id }
+  const seasonBefore = deckProgress().season
   state.pominiete = { ...state.pominiete, [id]: study.localDate() }
   session = sessionWithoutWord(session, id)
   saveState()
@@ -716,12 +749,15 @@ export function skipCurrent() {
   vibrate('discard')
   sound('discard')
   const done = study.sessionDone(session)
-  refreshBar()
+  const wins = [seasonWin(seasonBefore, refreshBar())].filter(Boolean)
   refreshHud()
   // Skipping is not a grade, so the card leaves without a color and without a direction: only a fade.
   flyOut(null, '', () => {
-    if (done) finishRound()
-    else showCard()
+    if (done) finishRound(wins)
+    else {
+      showCard()
+      celebrate(wins)
+    }
     offerUndo()
   })
 }
@@ -887,6 +923,7 @@ function sessionSummary(now) {
     ],
     tomorrow: tomorrow.count > 0 ? `${count(tomorrow.count, 'card waits', 'cards wait')} tomorrow.` : '',
     tomorrowHeavy: tomorrow.heavy,
+    from: sittingStart,
   }
 }
 
@@ -933,6 +970,7 @@ export function showHome(summary = null) {
     nextAt: day.nextAt,
     catchUp: day.catchUp,
     level: study.levelFromXp(state.expRazem),
+    xpTotal: state.expRazem,
     goal: study.dailyGoal(state.historia, state.ustawienia, now),
     streak: study.currentStreak(state.streak, now),
   })
@@ -947,7 +985,9 @@ export function showHome(summary = null) {
 }
 
 function refreshHome() {
-  if (ui.screen === 'home' && !ui.celebrating) showHome(ui.data?.summary ?? null)
+  // The numbers count up only once, right after the sitting, not again on every return to the app.
+  const summary = ui.data?.summary
+  if (ui.screen === 'home' && !ui.celebrating) showHome(summary ? { ...summary, from: null } : null)
 }
 
 function showNoWords() {
@@ -1046,7 +1086,7 @@ export async function reloadWords() {
   if (
     hasProgress &&
     !confirm(
-      'Load the 5000 words deck again? All decks and all progress (cards, history, streak) will be reset. ' +
+      'Load the built-in words again? All decks and all progress (cards, history, streak) will be reset. ' +
         'Settings and removed words stay. The current state is kept as an emergency copy on the phone.',
     )
   )
@@ -1093,6 +1133,7 @@ export function knownFromList(word) {
   const key = study.cardKey(word.id, 'en')
   if (!study.isNew(state.karty[key])) return
   const now = new Date()
+  const seasonBefore = deckProgress().season
   try {
     state.karty[key] = gradedCard(newFsrsCard(now.toISOString()), 4, now, key)
   } catch (error) {
@@ -1106,9 +1147,10 @@ export function knownFromList(word) {
   state.streak = study.countDay(state.streak, now).streak
   state.historia = study.addToHistory(state.historia, { ratings: 1, newCards: 1, xp: earned }, now)
   saveState()
-  refreshBar()
+  const wins = [seasonWin(seasonBefore, refreshBar())].filter(Boolean)
   refreshMenu()
   toast(`"${word.w}" marked as known.`)
+  celebrate(wins)
 }
 
 export function resetWord(word) {
@@ -1141,11 +1183,13 @@ export function reportError(word) {
 export function skipFromList(word) {
   if (study.isSkipped(state.pominiete, word.id)) return
   const first = !Object.keys(state.pominiete).length
+  const seasonBefore = deckProgress().season
   state.pominiete = { ...state.pominiete, [word.id]: study.localDate() }
   saveState()
-  refreshBar()
+  const wins = [seasonWin(seasonBefore, refreshBar())].filter(Boolean)
   refreshMenu()
   toast(first ? SKIP_TIP : `"${word.w}" removed.`, first ? 'important' : '')
+  celebrate(wins)
 }
 
 // A skipped word comes back to study exactly where it was: the cards were not touched, so it is enough to take it off the list.

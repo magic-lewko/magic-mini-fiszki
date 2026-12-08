@@ -17,7 +17,7 @@ export const FLY_OUT_NO_MOTION_MS = 80
 export const NOTE_MS = 900
 export const FLASH_MS = 300
 // "+50 XP" rising from the card after a grade (T3).
-export const FLOATER_MS = 900
+export const FLOATER_MS = 1150
 // Wins over the screen (T3): how long each stays (a tap ends it sooner) and its sound. A round is short, so it does
 // not break the flow; a level, the daily goal and a milestone are rarer, so they get more time.
 export const WINS = {
@@ -25,6 +25,8 @@ export const WINS = {
   goal: { ms: 1700, sound: 'goal' },
   level: { ms: 1900, sound: 'level' },
   milestone: { ms: 2200, sound: 'milestone' },
+  // T9: a new season is the biggest moment, so it stays the longest.
+  season: { ms: 2600, sound: 'level' },
 }
 
 // One emoji per action (T5), the same on the grade buttons, the swipe marker and the stamp after a grade.

@@ -347,12 +347,16 @@ test('whole deck bar: known, solid and fractions to draw', () => {
   assert.equal(s.statistics({ words: list, cards }).solid, 3)
   // An empty deck must not give NaN in the bar transform.
   assert.deepEqual(s.deckProgress({ words: [], cards: {} }), {
+    season: 0,
+    seasons: 0,
     known: 0,
     solid: 0,
     total: 0,
     knownRatio: 0,
     solidRatio: 0,
     goal: 0,
+    goalDone: 0,
+    goalSolid: 0,
     goalRatio: 0,
     solidGoalRatio: 0,
     bonus: 0,

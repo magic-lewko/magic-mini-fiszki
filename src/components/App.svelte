@@ -3,7 +3,7 @@
   // styles.css and browser-tests.mjs depend on the layout and class names, so the DOM matches the version
   // without a framework.
   import { onMount } from 'svelte'
-  import { SWIPES, errorText } from '../text.js'
+  import { GRADE_ICONS, SWIPES, errorText } from '../text.js'
   import { ui, toast, setMessage } from '../ui.svelte.js'
   import { watchHaptics } from '../haptics.js'
   import { listen } from './listen.js'
@@ -21,6 +21,28 @@
 
   let flashElement
   let burstElement
+  let megaElement
+  let stageElement
+
+  // T8: the sparks of a grade explosion. A fixed set made once, spread by a golden-angle pattern instead of random,
+  // so every explosion looks rich but the DOM never grows: only transform and opacity move, which keeps the iPhone smooth.
+  const SPARKS = Array.from({ length: 24 }, (_, i) => ({
+    angle: Math.round((i * 137.5) % 360),
+    dist: 80 + ((i * 53) % 100),
+    size: 7 + ((i * 7) % 10),
+    star: i % 3 === 0,
+    delay: (i % 4) * 25,
+  }))
+  const EMOJI_SPARKS = [-38, 0, 38]
+  const MEGA_SPARKS = Array.from({ length: 36 }, (_, i) => ({
+    angle: Math.round((i * 137.5) % 360),
+    dist: 160 + ((i * 71) % 200),
+    size: 9 + ((i * 5) % 12),
+    hue: ['var(--combo)', 'var(--xp)', 'var(--know)', 'var(--level)', 'var(--info)'][i % 5],
+    star: i % 2 === 0,
+    delay: (i % 6) * 20,
+  }))
+  const TONE_ICON = { yes: GRADE_ICONS.yes, no: GRADE_ICONS.no, almost: GRADE_ICONS.almost }
 
   const swipe = $derived(SWIPES[ui.swipeDirection])
 
@@ -43,6 +65,20 @@
     burstElement.classList.remove('go', 'burst-yes', 'burst-no', 'burst-almost')
     void burstElement.offsetWidth
     burstElement.classList.add('go', `burst-${b.tone}`)
+  })
+
+  // T8: the big combo explosion and the screen shake start again the same way.
+  $effect(() => {
+    if (!ui.mega.nr || !megaElement) return
+    megaElement.classList.remove('go')
+    void megaElement.offsetWidth
+    megaElement.classList.add('go')
+  })
+  $effect(() => {
+    if (!ui.shake.nr || !stageElement) return
+    stageElement.classList.remove('shake')
+    void stageElement.offsetWidth
+    stageElement.classList.add('shake')
   })
 
   $effect(() => {
@@ -80,7 +116,7 @@
 <svelte:window onerror={(e) => toast(`Error: ${e.message}`, 'error')} onunhandledrejection={(e) => toast(`Error: ${errorText(e.reason)}`, 'error')} />
 
 <div id="app" class:studying={ui.screen === 'card'}>
-  <!-- Outside study the top is a thin bar of the 3000 words goal with the menu. During study it is the bar over
+  <!-- Outside study the top is a thin bar of the season goal with the menu. During study it is the bar over
        the card (T3): level, round, daily goal, combo and XP, with the round progress under them. -->
   <header class="top">
     {#if ui.hud}<Hud hud={ui.hud} />{/if}
@@ -88,7 +124,7 @@
     <button id="offline" class="badge" class:ok={ui.badgeOk} type="button" hidden={ui.badgeHidden} onclick={openMenu}>{ui.badgeOk ? 'offline ✓' : '⚠ not offline'}</button>
     <button id="menu-button" class="menu-button" type="button" aria-label="Menu" hidden={ui.menuButtonHidden} onclick={openMenu}>⋯</button>
   </header>
-  <main id="stage" class="stage">
+  <main id="stage" class="stage" bind:this={stageElement} onanimationend={(e) => e.target === stageElement && stageElement.classList.remove('shake')}>
     {#key ui.screenNr}
       {#if ui.screen === 'card'}
         <Card data={ui.data} />
@@ -106,9 +142,10 @@
     {/key}
     <!-- Feedback after a grade (T3): a burst in the grade color and the XP rising from the card. Nothing here
          catches touch, so the next swipe is never blocked. -->
-    <div class="burst" aria-hidden="true" bind:this={burstElement}>{#each { length: 10 } as _, i}<i style:--angle="{i * 36}deg"></i>{/each}</div>
-    <div class="floaters" aria-hidden="true">
-      {#each ui.floaters as f (f.id)}<span class="floater {f.tone}" class:big={f.big}>{f.text}</span>{/each}
+    <div class="burst" aria-hidden="true" bind:this={burstElement}>
+      <b class="burst-ring"></b><b class="burst-ring second"></b>
+      {#each SPARKS as p}<i class:star={p.star} style:--angle="{p.angle}deg" style:--dist={p.dist} style:--size="{p.size}px" style:--delay="{p.delay}ms"></i>{/each}
+      {#each EMOJI_SPARKS as x}<em class="burst-emoji" style:--x={x}>{TONE_ICON[ui.burst.tone]}</em>{/each}
     </div>
   </main>
   <!-- The bottom of the study screen is empty. Only buttons for the screen reader stay here (class "sr-only"),
@@ -151,6 +188,15 @@
 {#if ui.win}
   {#key ui.win}<Win win={ui.win} />{/key}
 {/if}
+<!-- The big combo explosion, the XP texts and the combo shout (T8) are outside #app, so they stand over a win (the
+     10th card in a row ends a round) and the screen shake does not move them. -->
+<div class="mega-burst" aria-hidden="true" bind:this={megaElement}>
+  <b class="burst-ring"></b><b class="burst-ring second"></b><b class="burst-ring third"></b>
+  {#each MEGA_SPARKS as p}<i class:star={p.star} style:--angle="{p.angle}deg" style:--dist={p.dist} style:--size="{p.size}px" style:--hue={p.hue} style:--delay="{p.delay}ms"></i>{/each}
+</div>
+<div class="floaters" aria-hidden="true">
+  {#each ui.floaters as f (f.id)}<span class="floater {f.tone}" class:big={f.big} class:fly={!!f.fly} style:--fly-x={f.fly ? `${f.fly.x}px` : null} style:--fly-y={f.fly ? `${f.fly.y}px` : null}>{f.text}</span>{/each}
+</div>
 <div id="toast" class="toast {ui.toast.kind}" role="status" hidden={!ui.toastVisible}>{ui.toast.text}</div>
 <input id="words-file" class="hidden-file" type="file" accept=".json,.txt,application/json,text/plain" {@attach listen('change', pickFile(loadWordsFile))} />
 <input id="backup-file" class="hidden-file" type="file" accept=".json,.txt,application/json,text/plain" {@attach listen('change', pickFile(loadBackup))} />

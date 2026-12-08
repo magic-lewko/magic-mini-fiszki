@@ -15,7 +15,7 @@ The review algorithm `lib/fsrs.mjs` (with its test `lib/fsrs.test.mjs`) is a cop
 5. **The card shows the word and examples**: the English word (with the speaker button), and after revealing the translation with an example sentence. A word with different meanings (get, run) has one sentence on the front and all its meanings with sentences after revealing. No IPA or hints on the card; the bar over the card shows the game feedback (see below).
 6. **A grade works at once, also on a hidden card**: a word you know ends with one move, without touching it first. A tap is for words you want to check - and only then the answer time counts. The exception: "Already know" (`z`) works only at the first exposure of a word.
 7. **Screen reader and keyboard**: hidden buttons in the footer (class `sr-only`) and shortcuts: space reveals, arrows in four directions match the four swipes, `z` is "Already know".
-8. **The home screen** (after a sitting, after the cross and when there is nothing to play now): the level with its XP bar, the daily goal ring, the streak, the 3000 words goal with the next milestone and the **Play** button. After a sitting its summary stands above the button: cards, new words, XP, the best combo and the time, plus how many cards wait tomorrow (in amber when that is more than your review cap, or more than 60 with no cap).
+8. **The home screen** (after a sitting, after the cross and when there is nothing to play now): the level with its XP bar, the daily goal ring, the streak, the season goal (for example "213 / 1,000 words" with a gold **Season 1** badge) with the next milestone and the **Play** button. After a sitting its summary stands above the button: cards, new words, XP, the best combo and the time, plus how many cards wait tomorrow (in amber when that is more than your review cap, or more than 60 with no cap). Right after a sitting the XP, the level and the words count up from where the sitting started.
 
 ### Rounds without a daily limit
 
@@ -28,16 +28,16 @@ Study goes in **rounds of 10 cards**, one after another, until you end it with t
 - **The backlog safety (catch-up mode)**: when more than 2x the review cap is due (120 with the default cap of 60), rounds have only due cards, with no new words, until the backlog drops below the cap. The cap itself is not in the settings any more; a value saved by an older version still counts.
 - The settings "New words per day", "Session length" and "Daily review cap" are gone from the menu, and the "+10" button too. Their saved values stay in the save untouched.
 
-### The 3000 words goal, levels and feedback
+### Seasons of 1000 words, levels and feedback
 
-The goal on the screen is **3000 words**: the first 3000 words of the deck in study order, which is levels A1 to B1, enough to talk freely. Known words above 3000 count as a bonus up to the whole deck. The thin bar at the top (outside study) and the big bar on the home screen show the goal: the fill is known words (the EN card is not new any more), the lighter part inside is solid words (stability of at least 30 days). The deck itself was not cut, so no progress was lost.
+The built-in deck is played in **seasons of 1000 words**, the most common first (the deck order). New words come only from the current season, and the goal on the screen is its end: 1,000 words in season 1, 2,000 in season 2 and so on. The goal counts the words of the built-in deck that are started or removed (Trash), and every 1000 of them open the next season with the biggest win ("Season 2 unlocked!"), also when the last word goes to the trash or is removed in the word list. The season comes from the progress itself, so nothing new is saved: someone with 3000 started words is in season 4 at once, and resetting one early word does not take a season back. Seasons only limit new words: a word that already has progress keeps coming back in reviews, wherever it is in the deck. When the rest of a season waits only because of similar words (interference), the next free words in the deck order come in, so the end of a season never leaves you with nothing new. Own words (pasted text, other decks) have no seasons and are always open. The thin bar at the top (outside study) and the big bar on the home screen show the goal: the fill is the words done for the goal (with seasons: started or removed words of the built-in deck, without them: known words, where the EN card is not new any more), the lighter part inside is solid words (stability of at least 30 days).
 
 - **XP** for a grade: "Don't know" 10, "Almost" 30, "Know" 50, "Already know" 20, plus 10 for every fifth card in a row. **The combo** (grades other than "Don't know" in a row) multiplies the XP: x2 from 10 in a row, x3 from 20, x4 from 30. "Don't know" resets it.
 - **Levels** come from all XP ever earned (the saved field `exp`, so the XP from before this version counts too). Level L needs 400 + 200 (L - 1) XP: the first levels come every few minutes, later ones less often.
 - **The daily goal** in cards (Menu > Settings > Daily goal: 30, 60, 100, 150, 200 or 300, 60 by default) is a ring on the home screen and a counter over the card.
-- **During study** the bar over the card shows the level, today's cards against the daily goal, the combo with its multiplier and today's XP, and under them the round number and its 10 steps. After every grade "+50 XP" rises from the card, a burst in the grade color goes off, and a short sound plays. A multiplier rise gets a big "Combo x2!", a strong edge flash and its own sound.
-- **Wins over the whole screen** with confetti: the end of a round, a new level, the daily goal and a milestone of known words (50, 100, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, then every 500). They come one after another, each goes away by itself (1-2 s) or with a tap or any key.
-- **Sounds** are made in code (Web Audio, no files) and can be turned off in Menu > Settings > Sounds. With reduced motion turned on in the system, confetti, bursts and movement go away; colors, numbers and sounds stay.
+- **During study** the bar over the card shows the level, today's cards against the daily goal, the combo with its multiplier and today's XP, and under them the round number and its 10 steps. After every grade the card explodes in the grade color (24 sparks and stars, two shock rings and three grade emojis, "Know" the biggest), "+50 XP" flies from the card into the XP counter, which flashes and counts up, and a round step lights up with a shine. The "Know" sound climbs one semitone with every card of the combo (up to an octave) and drops back after a mistake. The combo chip grows with the combo and burns from x2 (🔥, a pulsing glow, faster at x3 and x4). Every fifth card in a row gets a big explosion over the whole screen with a "5 COMBO!" shout; a multiplier rise (x2, x3, x4) also shakes the screen and shouts "COMBO x2!". The next card jumps in with a spring. Nothing of this catches touch.
+- **Wins over the whole screen** with confetti: the end of a round, a new level, the daily goal, a new season and a milestone of known words (50, 100, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, then every 500). They come one after another, each goes away by itself (1-2 s) or with a tap or any key.
+- **Sounds** are made in code (Web Audio, no files) and can be turned off in Menu > Settings > Sounds. With reduced motion turned on in the system, confetti, explosions, the shake, the flying XP and movement go away; colors, numbers, a short color flash and sounds stay.
 
 `expRazem` is saved under the old field `exp`, as before.
 
@@ -136,7 +136,8 @@ build.mjs              # Vite build + dist/sw.js with VERSION (a content hash)
 server.mjs             # static server for dist/ on 127.0.0.1:4200
 deploy.sh              # build and push dist/ to the gh-pages branch
 vite.config.js         # root src/, base /magic-mini-fiszki/
-tools/icons.mjs        # makes the PNG icons
+tools/icon.svg         # the app icon (a white card with a gold lightning bolt on violet-pink)
+tools/icons.mjs        # makes the PNG icons from icon.svg with headless Chrome
 data/example.json      # a few words for a manual test
 talie/                 # word decks (JSON outside the repo), talie/zrodla/ - how the Oxford deck was made
 ```
@@ -191,7 +192,7 @@ Vite builds with `base: '/magic-mini-fiszki/'`, and the service worker is always
 
 ### The first update from the Polish version
 
-The phone still runs the old version until the banner. The old app shows its own banner ("Nowa wersja gotowa"); a tap loads this version. The new service worker still accepts the old message `aktualizuj` and answers the status with the old fields, so this step works. Progress (`mmf-v1`), words (IndexedDB `mmf`) and backups stay as they are: the storage format did not change. Ready habit anchors saved in Polish (for example "po kawie") are read as their English versions. The name under the home screen icon ("Fiszki") changes only when the app is added to the home screen again.
+The phone still runs the old version until the banner. The old app shows its own banner ("Nowa wersja gotowa"); a tap loads this version. The new service worker still accepts the old message `aktualizuj` and answers the status with the old fields, so this step works. Progress (`mmf-v1`), words (IndexedDB `mmf`) and backups stay as they are: the storage format did not change. Ready habit anchors saved in Polish (for example "po kawie") are read as their English versions. The name under the home screen icon ("Fiszki") changes only when the app is added to the home screen again. The same goes for the icon itself: iOS may keep the old icon until the app is added again. **Removing the app from the home screen deletes its data on the iPhone**, so first tap Menu > Backup > Save backup, then remove the app, add it again from Safari and use Load backup.
 
 ## Decks
 
@@ -199,7 +200,7 @@ The phone still runs the old version until the banner. The old app shows its own
 
 - 5000 words from A1 to C1 in study order (level by level), made for this app: the word list, the levels, the translations and the sentences are our own, so the deck is in the repo and in the app (`dist/deck.json`). Nothing comes from a published word list.
 - A word with different meanings (get, run, take, in...) has the field `znaczenia`: 2-4 meanings, each with its own sentence and translation. Its card shows one sentence on the front, with the word underlined, so it is clear which meaning is asked; the meaning changes with each review. After revealing, the card lists all meanings with sentences. Other words show the translation and one sentence.
-- **Menu > Decks > Reload words** (and **Load 5000 words** on an empty app) downloads the deck and starts from zero: all decks and all progress (cards, history, streak, points) are reset, settings and removed words stay. The state from before goes to `mmf-v1-przed-wczytaniem`. The deck is not in the service worker cache, so an update does not download it again; after loading it lives in IndexedDB and works offline.
+- **Menu > Decks > Reload words** (and **Load words** on an empty app) downloads the deck and starts from zero: all decks and all progress (cards, history, streak, points) are reset, settings and removed words stay. The state from before goes to `mmf-v1-przed-wczytaniem`. The deck is not in the service worker cache, so an update does not download it again; after loading it lives in IndexedDB and works offline.
 - `deck/list/*.tsv`: the words by level (`word<TAB>parts of speech`), `deck/chunks/` the first 5000 split into chunks of 250, `deck/parts/NN.json` the content of each chunk. `node deck/chunks.mjs check NN` checks a part, `node deck/build.mjs` builds `src/public/deck.json` (it stops on errors). A fix of a word: change it in `deck/parts/`, build, deploy, and in the app Reload words (this resets progress).
 
 ### The old Oxford deck
@@ -212,7 +213,7 @@ The phone still runs the old version until the banner. The old app shows its own
 1. Safari > type the address > Share > Add to Home Screen. Leave the switch "Open as Web App" (iOS 26) ON, otherwise the icon opens a normal Safari tab.
 2. Always open it from the icon. Safari and the icon have separate data, progress from a Safari tab does not move to the app.
 3. The first opening with internet. Wait until "offline ✓" shows in the top bar (it disappears once everything is saved; the state is in Menu > Offline).
-4. Tap **Load 5000 words** (needs internet once).
+4. Tap **Load words** (needs internet once).
 5. Menu > Save backup > Save to Files (or iCloud Drive).
 
 ### How to move a file from Windows to the iPhone
@@ -238,7 +239,7 @@ The phone still runs the old version until the banner. The old app shows its own
 
 ## On the road
 
-- If the words disappear (an empty deck): Menu > Load backup gives back the words and progress. **Load 5000 words** gives the words back too, but it starts progress from zero.
+- If the words disappear (an empty deck): Menu > Load backup gives back the words and progress. **Load words** gives the words back too, but it starts progress from zero.
 - Menu > Load backup joins the backup with the current progress: newer reviews stay, an older file undoes nothing. The list of skipped words is the sum of both sides (if a word left study on either phone, it stays out). The state from before loading also goes to `mmf-v1-przed-wczytaniem`.
 - The message "The word database does not respond": close the app in the app switcher and open it again.
 - The message "Skipped N broken cards": the rest of the progress works, the raw save is in `mmf-v1-uszkodzony`.
