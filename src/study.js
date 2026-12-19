@@ -128,6 +128,9 @@ export const DEFAULT_SETTINGS = {
   wylaczoneTalie: [],
   // Short sounds for grades, combo and wins (T3). On by default, a switch in the settings.
   dzwieki: true,
+  // T13: the link of the Google Sheet with words ('' = not connected) and the last good sync { czas, nowe }.
+  arkusz: '',
+  arkuszSynchro: null,
 }
 
 // Anchor sentence. An empty anchor (or only spaces) gives an empty text, so the screen just does not draw it.
@@ -201,7 +204,13 @@ export const isDisabled = (disabledDecks, name) => disabledSet(disabledDecks).ha
 // T12: a basic word (A1 or A2 of the built-in deck, not on the tricky list) is out of study: no new card, no review,
 // not in the goal, the seasons or the stats. It stays in the deck and its cards stay in the save, so no progress is
 // lost and the rule can be undone. Own words (other decks) are never basic.
-export const isBasic = (word) => deckOfWord(word) === BUILT_IN_DECK && BASIC_LEVELS.includes(word.poziom) && !TRICKY_A2.has(word.id)
+// T13: a word the user put in the Google Sheet (mark `zArkusza`) is studied anyway: they asked for it.
+export const SHEET_DECK = 'Google Sheet'
+// A word from the sheet: its own sheet deck, or a word of another deck that the sheet asked for. New words like
+// this come before the rest, so a word added through Claude shows up in the next round.
+export const isAskedFor = (word) => word.zArkusza === true || deckOfWord(word) === SHEET_DECK
+const isBasicLevel = (word) => deckOfWord(word) === BUILT_IN_DECK && BASIC_LEVELS.includes(word.poziom) && !TRICKY_A2.has(word.id)
+export const isBasic = (word) => isBasicLevel(word) && !word.zArkusza
 
 // Set of word ids that can go into a session: everything except skipped words, turned off decks and basic words.
 // This is the only place where these blocks are checked, so no card picking path can skip them.
@@ -210,7 +219,8 @@ function availableIds(words, skipped, disabledDecks) {
   const ids = new Set()
   for (const w of words) {
     if (isSkipped(skipped, w.id) || isBasic(w)) continue
-    if (disabled.size && disabled.has(deckOfWord(w))) continue
+    // A word asked for in the Google Sheet (T13) is studied also when its deck is turned off.
+    if (disabled.size && disabled.has(deckOfWord(w)) && !w.zArkusza) continue
     ids.add(w.id)
   }
   return ids
@@ -281,7 +291,8 @@ export function knownCard(card, key, now = new Date()) {
 // does not take a season back. Seasons only limit new words: a word that already has progress keeps coming back in
 // reviews, wherever it stands in the deck.
 export function seasonState({ words, cards, skipped, disabledDecks }) {
-  const line = disabledSet(disabledDecks).has(BUILT_IN_DECK) ? [] : words.filter((w) => deckOfWord(w) === BUILT_IN_DECK && !isBasic(w))
+  // The line keeps the same words with or without sheet marks, so a word from the sheet never moves season borders.
+  const line = disabledSet(disabledDecks).has(BUILT_IN_DECK) ? [] : words.filter((w) => deckOfWord(w) === BUILT_IN_DECK && !isBasicLevel(w))
   if (line.length <= SEASON_WORDS) return { season: 0, seasons: 0, end: 0, done: 0, solid: 0, locked: new Set() }
   let done = 0
   let solid = 0
@@ -293,8 +304,8 @@ export function seasonState({ words, cards, skipped, disabledDecks }) {
   const seasons = Math.ceil(line.length / SEASON_WORDS)
   const season = Math.min(Math.floor(done / SEASON_WORDS) + 1, seasons)
   const end = Math.min(season * SEASON_WORDS, line.length)
-  // `locked`: the words that cannot come in as new yet.
-  return { season, seasons, end, done, solid, locked: new Set(line.slice(end).map((w) => w.id)) }
+  // `locked`: the words that cannot come in as new yet. A word from the Google Sheet (T13) is never locked.
+  return { season, seasons, end, done, solid, locked: new Set(line.slice(end).filter((w) => !w.zArkusza).map((w) => w.id)) }
 }
 
 // Progress of the whole deck and of the goal: the end of the current season (T9), or the whole deck when it has no seasons.
@@ -570,8 +581,11 @@ export function buildSession({
       limits.pl -= 1
     }
   }
+  // T13: words from the Google Sheet first, the rest in the deck order.
+  const asked = words.filter(isAskedFor)
+  const order = asked.length ? [...asked, ...words.filter((w) => !isAskedFor(w))] : words
   const addNewWords = (open) => {
-    for (const w of words) {
+    for (const w of order) {
       if (result.length >= max || limits.en <= 0) break
       if (!available.has(w.id) || !open(w.id)) continue
       const enKey = cardKey(w.id, 'en')

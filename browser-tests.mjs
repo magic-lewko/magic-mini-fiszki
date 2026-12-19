@@ -92,6 +92,24 @@ let nr = 0
 const pending = new Map()
 const consoleErrors = []
 const log = []
+// T13: a fake Google Sheet. CDP Fetch catches every request to docs.google.com, so the test never asks Google.
+// Without a fake sheet the request fails like a lost connection.
+let fakeSheet = null
+const sheetRequests = []
+function answerFakeSheet({ requestId, request }) {
+  sheetRequests.push(request.url)
+  if (!fakeSheet) return cdp('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' })
+  return cdp('Fetch.fulfillRequest', {
+    requestId,
+    responseCode: fakeSheet.status || 200,
+    responseHeaders: [
+      { name: 'Content-Type', value: fakeSheet.type },
+      { name: 'Access-Control-Allow-Origin', value: '*' },
+      { name: 'Cache-Control', value: 'no-store' },
+    ],
+    body: Buffer.from(fakeSheet.body, 'utf8').toString('base64'),
+  })
+}
 ws.onmessage = (e) => {
   const m = JSON.parse(e.data)
   if (m.id && pending.has(m.id)) {
@@ -105,6 +123,8 @@ ws.onmessage = (e) => {
     consoleErrors.push(m.params.args.map((a) => a.value ?? a.description).join(' '))
   } else if (m.method === 'Log.entryAdded') {
     log.push(`${m.params.entry.level} ${m.params.entry.source}: ${m.params.entry.text} ${m.params.entry.url || ''}`)
+  } else if (m.method === 'Fetch.requestPaused') {
+    answerFakeSheet(m.params).catch((error) => log.push(`fake sheet: ${error.message}`))
   } else if (m.method === 'ServiceWorker.workerErrorReported') {
     log.push(`SW error: ${JSON.stringify(m.params.errorMessage)}`)
   } else if (m.method === 'ServiceWorker.workerVersionUpdated') {
@@ -318,7 +338,7 @@ const watchResult = () =>
       const w = document.querySelector('#card .result')
       if (!w || window.__result) return
       const s = getComputedStyle(w)
-      window.__result = { sign: w.textContent, color: s.color, time: s.animationDuration, classes: document.getElementById('card').className }
+      window.__result = { sign: w.querySelector('[data-icon]')?.dataset.icon, color: s.color, time: s.animationDuration, classes: document.getElementById('card').className }
     }
     if (window.__obs) window.__obs.disconnect()
     window.__obs = new MutationObserver(remember)
@@ -433,8 +453,9 @@ try {
   check('deck in IndexedDB', (await library()).slowa.length === N)
   const home = await stageText()
   check('home: one "Play" button, no "+10"', (await homeButtons()) === 'Play' && !(await js(`!!document.getElementById('add-new')`)), await homeButtons())
-  check('home (T3): level with its XP bar, daily goal, streak and the words goal', await js(`!!document.querySelector('#player .xp-track') && !!document.getElementById('daily-goal') && !!document.getElementById('streak') && !!document.getElementById('goal-card')`))
-  check('home (T3): level 1, 0/60 cards today, 0 / N words', /Level 1/.test(home) && home.includes('0/60') && home.includes(`0 / ${N}`), home.replace(/\n+/g, ' | '))
+  check('T15 AC1: home - cards today with a bar, then the rows Streak, Season and Tomorrow, Play at the bottom', await js(`!!document.querySelector('#daily-goal .line-bar') && [...document.querySelectorAll('.home-rows dt')].map((e) => e.textContent).join(',') === 'Streak,Words,Tomorrow' && document.querySelector('#stage .screen').lastElementChild.previousElementSibling.contains(document.getElementById('play-reviews'))`), await js(`[...document.querySelectorAll('.home-rows dt')].map((e) => e.textContent).join(',')`))
+  check('T15 AC1: home shows 0 / 60 cards today and 0 / N words of the goal (a deck without seasons), no level and no XP', /^0\s*\/ 60 cards/.test(await js(`document.querySelector('#daily-goal .today-lead').innerText`)) && (await js(`document.getElementById('goal-count').textContent`)) === `0 / ${N}` && !/Level|XP/.test(home), home.replace(/\n+/g, ' | '))
+  check('T15: the top of home says "Today" with the date', await js(`document.querySelector('.top-title')?.textContent === 'Today' && /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \\d{1,2} [A-Z][a-z]{2}$/.test(document.getElementById('top-date')?.textContent || '')`), await js(`document.querySelector('.top').innerText`))
   check('home: no session summary before any study', await js(`!document.getElementById('session-end')`))
   check('home: the menu in the corner is visible', await js(`!document.getElementById('menu-button').hidden`))
   check('home: fits without scrolling and does not scroll sideways', (await fits('#stage .screen')) && (await scrollsSideways()) === '', await scrollsSideways())
@@ -473,7 +494,7 @@ try {
       actionsHeight: Math.round(document.getElementById('actions').getBoundingClientRect().height),
     }
   })()`)
-  check('study screen (T3): the game bar over the card - level, daily goal, combo, XP and the round in steps', /Lv 1/.test(top.text) && /0\/60/.test(top.text) && /combo/.test(top.text) && /XP/.test(top.text) && /Round 1/.test(top.text) && top.steps >= 1 && top.fits, JSON.stringify(top))
+  check('T14 AC1: the bar over the card - cards today, cards in a row and the round in steps, no level and no XP', /0\/60 today/.test(top.text) && /0 in a row/.test(top.text) && /Round 1/.test(top.text) && !/Lv|Level|XP/.test(top.text) && top.steps >= 1 && top.fits, JSON.stringify(top))
   check('study screen: the goal bar is hidden during study', top.bars === 2 && top.barHidden, JSON.stringify(top))
   check('study screen: the bottom of the screen takes no space', top.actionsHeight <= 1, `${top.actionsHeight} px`)
   // The card stands above the grade buttons, which end together with the screen.
@@ -525,7 +546,8 @@ try {
     return {
       visible: z.classList.contains('visible'),
       className: z.className,
-      icon: z.querySelector('.swipe-icon').textContent,
+      icon: z.querySelector('.swipe-icon [data-icon]')?.dataset.icon,
+      emoji: /\\p{Extended_Pictographic}/u.test(z.textContent),
       label: z.querySelector('.swipe-label').textContent,
       color: getComputedStyle(z).color,
       cardClasses: k.className,
@@ -534,13 +556,13 @@ try {
       opacity: getComputedStyle(z).opacity,
       width: Math.round(z.getBoundingClientRect().width),
       height: Math.round(z.getBoundingClientRect().height),
-      iconPx: getComputedStyle(z.querySelector('.swipe-icon')).fontSize,
+      iconPx: Math.round(z.querySelector('.swipe-icon').getBoundingClientRect().height),
       onScreen: box.left >= 0 && box.right <= window.innerWidth && box.top >= 0 && box.bottom <= window.innerHeight,
     }
   })()`)
   check(
-    'swipe right: color, icon and label "Know" before the finger lets go',
-    during.visible && during.icon === '🔥' && during.label === 'Know' && during.color === 'rgb(52, 227, 164)' && during.border === 'rgb(52, 227, 164)',
+    'T14 AC2: swipe right shows the color, the right arrow and "Know" before the finger lets go, no emoji',
+    during.visible && during.icon === 'right' && !during.emoji && during.label === 'Know' && during.color === 'rgb(76, 195, 138)' && during.border === 'rgb(76, 195, 138)',
     JSON.stringify(during),
   )
   check(
@@ -737,12 +759,12 @@ try {
   check('summary (T2): the cross after grades shows the sitting summary on the home screen', await waitFor(`!document.getElementById('card') && !!document.getElementById('session-end')`, 4000), (await stageText()).replace(/\n+/g, ' | '))
   const endStats = await js(`Object.fromEntries([...document.querySelectorAll('#session-end .end-stat')].map((e) => [e.className.replace('end-stat end-', ''), e.innerText.replace(/\\s+/g, ' ').trim()]))`)
   check(
-    'summary (T2): cards, new words, XP, best combo and time of the sitting',
-    endStats.cards === '3 cards' && /^\d+ new words?$/.test(endStats.new) && /^\+\d+ XP$/.test(endStats.xp) && endStats.combo === '3 best combo' && /^\d+:\d\d time$/.test(endStats.time),
+    'T15 AC1: "Last sitting" - cards, new, time and the best run, no XP',
+    (await js(`document.querySelector('#session-end .end-title').textContent`)) === 'Last sitting' && endStats.cards === '3 cards' && /^\d+ new$/.test(endStats.new) && endStats.combo === '3 best run' && /^\d+:\d\d time$/.test(endStats.time) && !endStats.xp,
     JSON.stringify(endStats),
   )
-  const tomorrowLine = await js(`(() => { const e = document.getElementById('tomorrow-line'); return e && { text: e.textContent, heavy: e.classList.contains('heavy') } })()`)
-  check('summary (T4): a few cards tomorrow show as a plain line', !!tomorrowLine && /^\d+ cards? waits? tomorrow\.$/.test(tomorrowLine.text) && !tomorrowLine.heavy, JSON.stringify(tomorrowLine))
+  const tomorrowLine = await js(`(() => { const e = document.getElementById('tomorrow-line'); return e && { text: e.innerText.replace(/\\s+/g, ' '), heavy: e.classList.contains('heavy') } })()`)
+  check('summary (T4): a few cards tomorrow show as a plain row', !!tomorrowLine && /^Tomorrow \d+ cards?$/.test(tomorrowLine.text) && !tomorrowLine.heavy, JSON.stringify(tomorrowLine))
   check('summary: one button "Play again"', (await homeButtons()) === 'Play again', await homeButtons())
   check('end: the celebration ends by itself', await waitFor(`!document.querySelector('#stage .screen.celebrating')`, 3000))
   check('end: fits without scrolling and does not scroll sideways', (await fits('#stage .screen')) && (await scrollsSideways()) === '', await scrollsSideways())
@@ -757,7 +779,7 @@ try {
   check('menu: the table of numbers only under "Details"', (await js(`!!document.getElementById('stats-details')`)) && menu.includes('Details'))
   check('menu: no rank and no points', !/Rank|Points/i.test(menu), menu.split('\n').filter((l) => /rank|points/i.test(l)).join(' | ') || 'none')
   check('menu: the heatmap stays', (await js(`document.querySelectorAll('#menu .heatmap .day:not(.before)').length`)) === 30)
-  check('menu: sections in order of importance', (await firstH3s()).join(' | ') === ' | Stats | Decks | Words | How to learn | Settings | Backup | Offline | Sources and license', (await firstH3s()).join(' | '))
+  check('menu: sections in order of importance', (await firstH3s()).join(' | ') === ' | Stats | Decks | Google Sheet | Words | How to learn | Settings | Backup | Offline | Sources and license', (await firstH3s()).join(' | '))
   check('menu: the sheet does not scroll sideways', (await scrollsSideways()) === '', await scrollsSideways())
   const sentenceContrast = await contrast('#menu .sentences p')
   check('menu: stat sentences have a contrast of at least 4.5:1', sentenceContrast >= 4.5, `${sentenceContrast}:1`)
@@ -955,25 +977,27 @@ try {
   await revealAndGrade('right')
   check('T4: the last card ends the sitting with its summary', await waitFor(`!document.getElementById('card') && !!document.getElementById('session-end')`, 6000), (await stageText()).replace(/\n+/g, ' | '))
   await waitFor(`!document.getElementById('win')`, 4000)
-  const heavyLine = await js(`(() => { const e = document.getElementById('tomorrow-line'); return e && { text: e.textContent, heavy: e.classList.contains('heavy'), color: getComputedStyle(e).color } })()`)
-  check('T4: 80 cards tomorrow (cap 60) show in amber', !!heavyLine && heavyLine.text === '80 cards wait tomorrow.' && heavyLine.heavy && heavyLine.color === 'rgb(255, 200, 61)', JSON.stringify(heavyLine))
+  const heavyLine = await js(`(() => { const e = document.getElementById('tomorrow-line'); return e && { text: e.innerText.replace(/\\s+/g, ' '), heavy: e.classList.contains('heavy'), color: getComputedStyle(e.querySelector('dd')).color } })()`)
+  check('T4: 80 cards tomorrow (cap 60) show in amber', !!heavyLine && heavyLine.text === 'Tomorrow 80 cards' && heavyLine.heavy && heavyLine.color === 'rgb(224, 176, 74)', JSON.stringify(heavyLine))
   await screenshot('session-end-heavy')
 
-  // --- T8: full dopamine: every grade explodes, XP flies to the counter, x2 explodes over the screen and shakes it ---
+  // --- T14: a calm grade: the card flies out and the next one comes in, no bursts, flying XP or shake ---
   const twelveDue = Object.fromEntries(IDS.slice(0, 12).map((id, i) => [id, [savedCard({ due: inMinutes(-90 + i) })]]))
   await setSave({ karty: twelveDue, pominiete: skipAllBut(12) })
   await waitFor(`!!document.getElementById('card') || !!document.getElementById('play-reviews')`, 6000)
   if (await js(`!document.getElementById('card')`)) await tap('#play-reviews')
   await waitForFreshCard()
   let lastWord = await js(`document.querySelector('#card .word')?.textContent`)
+  const xpBeforeCalm = (await saved()).exp
   await tap('#grade-yes')
   await wait(60)
-  const boom = await js(`(() => {
-    const b = document.querySelector('.burst')
-    const f = document.querySelector('.floater.fly')
-    return { go: b.classList.contains('go'), tone: b.classList.contains('burst-yes'), sparks: b.querySelectorAll('i').length, rings: b.querySelectorAll('.burst-ring').length, emoji: [...b.querySelectorAll('.burst-emoji')].map((e) => e.textContent).join(''), fly: !!f && f.style.getPropertyValue('--fly-x') !== '', text: f?.textContent }
-  })()`)
-  check('T8: "Know" explodes with 24 sparks, 2 rings and three 🔥, and "+50 XP" flies to the counter', boom.go && boom.tone && boom.sparks === 24 && boom.rings === 2 && boom.emoji === '🔥🔥🔥' && boom.fly && boom.text === '+50 XP', JSON.stringify(boom))
+  const calmGrade = await js(`(() => ({
+    flyOut: document.getElementById('card')?.className.includes('fly-out-right'),
+    effects: document.querySelectorAll('.burst, .mega-burst, .floaters, .floater, .confetti, .burst-emoji').length,
+    shake: document.getElementById('stage').classList.contains('shake'),
+    emoji: /\\p{Extended_Pictographic}/u.test(document.body.innerText),
+  }))()`)
+  check('T14 AC3: "Know" sends the card out to the right with no burst, flying XP, confetti or shake', calmGrade.flyOut && calmGrade.effects === 0 && !calmGrade.shake && !calmGrade.emoji, JSON.stringify(calmGrade))
   // Fast grades, one right after the next card shows: every one counts (AC4).
   const fastStart = Date.now()
   for (let i = 0; i < 9; i++) {
@@ -984,10 +1008,13 @@ try {
   }
   const fastMs = Date.now() - fastStart
   await wait(80)
-  const megaState = await js(`({ mega: document.querySelector('.mega-burst').classList.contains('go'), shake: document.getElementById('stage').classList.contains('shake'), fire: !!document.querySelector('#hud-combo .hud-fire'), combo: document.querySelector('#hud-combo .hud-combo-count')?.textContent, shout: [...document.querySelectorAll('.floater.big')].map((e) => e.textContent).join(' ') })`)
-  check('T8: the 10th card in a row explodes over the whole screen, shakes it, shouts "COMBO x2!" and the combo burns', megaState.mega && megaState.shake && megaState.fire && megaState.combo === '10' && megaState.shout.includes('COMBO x2!'), JSON.stringify(megaState))
+  const comboState = await js(`({ combo: document.getElementById('hud-combo')?.textContent, multiplier: document.querySelector('#hud-combo .hud-multiplier')?.textContent, shake: document.getElementById('stage').classList.contains('shake'), effects: document.querySelectorAll('.burst, .mega-burst, .floater, .confetti').length, animated: getComputedStyle(document.getElementById('hud-combo')).animationName })`)
+  check('T14 AC4: the 10th card in a row shows "10 in a row" with the multiplier x2 as text, nothing explodes', comboState.combo === '10 in a rowx2' && comboState.multiplier === 'x2' && !comboState.shake && comboState.effects === 0 && comboState.animated === 'none', JSON.stringify(comboState))
+  const xpSave = await saved()
+  const xpDay = Object.values(xpSave.historia || {}).reduce((sum, day) => sum + (day.exp || 0), 0)
+  check('T14 AC5: XP still counts and is saved (exp and the day history), only hidden', xpSave.exp > xpBeforeCalm && xpDay > 0 && !/XP|Level/.test(await js(`document.getElementById('app').innerText`)), JSON.stringify({ before: xpBeforeCalm, after: xpSave.exp, xpDay }))
   const fastGraded = Object.values((await saved()).historia || {}).reduce((sum, day) => sum + (day.oceny || 0), 0)
-  check(`T8: 10 fast grades all count (${fastMs} ms for the last 9)`, fastGraded >= 10, `graded in history: ${fastGraded}`)
+  check(`T14: 10 fast grades all count (${fastMs} ms for the last 9)`, fastGraded >= 10, `graded in history: ${fastGraded}`)
   await screenshot('combo-x2')
   await waitFor(`!document.getElementById('win')`, 6000)
 
@@ -1057,8 +1084,9 @@ try {
   await waitForFreshCard()
   const lastOfRound = await cardWord()
   await revealAndGrade('left')
-  check('round win (T3): the end of a round shows "Round 1 done" with its XP', await waitFor(`document.getElementById('win')?.innerText.includes('Round 1 done')`, 3000), await js(`document.getElementById('win')?.innerText || 'no win'`))
-  check('round win: XP of the round on the win', /\+\d+ XP/.test(await js(`document.getElementById('win')?.innerText || ''`)))
+  check('round win (T3): the end of a round shows "Round 1 done"', await waitFor(`document.getElementById('win')?.innerText.includes('Round 1 done')`, 3000), await js(`document.getElementById('win')?.innerText || 'no win'`))
+  const roundWinText = await js(`document.getElementById('win')?.innerText || ''`)
+  check('T15 AC3: the round win is a calm panel with one line - cards today, no XP and no confetti', /\d+\/\d+ today/.test(roundWinText) && !/XP/.test(roundWinText) && (await js(`document.querySelectorAll('#win .confetti, #win .win-badge').length`)) === 0, roundWinText)
   await screenshot('round-win')
   // The round win lets the touch through (T3): the first touch closes it and already reaches the card under it.
   await waitFor(`!!document.getElementById('card') && !document.getElementById('card').classList.contains('entering')`, 3000)
@@ -1245,8 +1273,8 @@ try {
   await wait(600)
   const resultRight = await js(`window.__result`)
   check(
-    'I: a swipe right gives three channels at once (green, sign 🔥, fly-out to the right)',
-    !!resultRight && resultRight.sign === '🔥' && resultRight.color === 'rgb(52, 227, 164)' && resultRight.classes.includes('result-yes') && resultRight.classes.includes('fly-out-right'),
+    'I: a swipe right gives three channels at once (green, the right arrow, fly-out to the right)',
+    !!resultRight && resultRight.sign === 'right' && resultRight.color === 'rgb(76, 195, 138)' && resultRight.classes.includes('result-yes') && resultRight.classes.includes('fly-out-right'),
     JSON.stringify(resultRight),
   )
   await waitForFreshCard()
@@ -1257,8 +1285,8 @@ try {
   await wait(600)
   const resultLeft = await js(`window.__result`)
   check(
-    'I: a swipe left gives vermilion, sign 💀 and a fly-out to the left',
-    !!resultLeft && resultLeft.sign === '💀' && resultLeft.color === 'rgb(255, 111, 97)' && resultLeft.classes.includes('fly-out-left'),
+    'I: a swipe left gives vermilion, the left arrow and a fly-out to the left',
+    !!resultLeft && resultLeft.sign === 'left' && resultLeft.color === 'rgb(232, 105, 91)' && resultLeft.classes.includes('fly-out-left'),
     JSON.stringify(resultLeft),
   )
 
@@ -1269,15 +1297,15 @@ try {
     return { bg: get('--bg'), text: get('--text'), muted: get('--muted'), know: get('--know'), almost: get('--almost'), dontKnow: get('--dont-know'), info: get('--info'), onAccent: get('--on-accent') }
   })()`)
   check(
-    'palette: tokens match palette v4 (T3)',
-    tokens.bg === '#0f0b1f' &&
-      tokens.text === '#f7f5ff' &&
-      tokens.muted === '#b9b2d8' &&
-      tokens.know === '#34e3a4' &&
-      tokens.almost === '#ffc83d' &&
-      tokens.dontKnow === '#ff6f61' &&
-      tokens.info === '#5cc8ff' &&
-      tokens.onAccent === '#0b0b0d',
+    'T14: tokens match look A "Graphite"',
+    tokens.bg === '#0b0c0e' &&
+      tokens.text === '#ececee' &&
+      tokens.muted === '#8a8d95' &&
+      tokens.know === '#4cc38a' &&
+      tokens.almost === '#e0b04a' &&
+      tokens.dontKnow === '#e8695b' &&
+      tokens.info === '#8a8d95' &&
+      tokens.onAccent === '#0b0c0e',
     JSON.stringify(tokens),
   )
   await waitFor(`!!document.getElementById('card')`, 4000)
@@ -1292,8 +1320,8 @@ try {
     return ['--time-reveal', '--time-fly-out', '--time-enter', '--time-micro'].map((n) => s.getPropertyValue(n).trim())
   })()`)
   check('reduced-motion: all times go down to 80 ms', times.every((t) => parseInt(t, 10) <= 80), times.join(', '))
-  const calm = await js(`({ burst: getComputedStyle(document.querySelector('.burst')).display, mega: getComputedStyle(document.querySelector('.mega-burst')).display, shake: getComputedStyle(document.getElementById('stage')).animationName })`)
-  check('T8 reduced-motion: no explosions and no shake, only the short color flash stays', calm.burst === 'none' && calm.mega === 'none' && calm.shake === 'none', JSON.stringify(calm))
+  const calm = await js(`({ effects: document.querySelectorAll('.burst, .mega-burst, .floater, .confetti').length, shake: getComputedStyle(document.getElementById('stage')).animationName })`)
+  check('reduced-motion: no explosions and no shake, only the short color flash stays', calm.effects === 0 && calm.shake === 'none', JSON.stringify(calm))
   for (const direction of ['right', 'left', 'up', 'down']) {
     const probe = await flyOutProbe(direction)
     check(`reduced-motion: the fly-out "${direction}" turns into an opacity change`, probe.name === 'card-fade' && probe.time === '0.08s', JSON.stringify(probe))
@@ -1309,15 +1337,15 @@ try {
   const resultNoMotion = await js(`window.__result`)
   check(
     'reduced-motion: the feedback stays (color and sign), only shorter',
-    !!resultNoMotion && resultNoMotion.sign === '🔥' && resultNoMotion.color === 'rgb(52, 227, 164)' && resultNoMotion.time === '0.08s' && resultNoMotion.classes.includes('result-yes'),
+    !!resultNoMotion && resultNoMotion.sign === 'right' && resultNoMotion.color === 'rgb(76, 195, 138)' && resultNoMotion.time === '0.08s' && resultNoMotion.classes.includes('result-yes'),
     `${JSON.stringify(resultNoMotion)} :: ${await cardState()}`,
   )
   // The same condition without racing the time: with reduced motion the result sign has only the status color,
   // and the animation only brings it to visibility.
   for (const [tone, color] of [
-    ['yes', 'rgb(52, 227, 164)'],
-    ['almost', 'rgb(255, 200, 61)'],
-    ['no', 'rgb(255, 111, 97)'],
+    ['yes', 'rgb(76, 195, 138)'],
+    ['almost', 'rgb(224, 176, 74)'],
+    ['no', 'rgb(232, 105, 91)'],
   ]) {
     const probe = await resultProbe(tone)
     check(
@@ -1341,14 +1369,14 @@ try {
   check('iPhone SE: the card with the buttons is still big enough for a word', await js(`document.getElementById('card').getBoundingClientRect().height >= 300`), String(await js(`Math.round(document.getElementById('card').getBoundingClientRect().height)`)))
   const seLayout = await gradeLayout()
   check(
-    `T5 (375 px): the four icons stand at the same height and every label line is centered, also the wrapped "Don't know"`,
-    gradeLayoutOk(seLayout) && seLayout.some((b) => b.lineOffsets.length === 2),
+    `T5 (375 px): the four arrows stand at the same height and every label line is centered`,
+    gradeLayoutOk(seLayout),
     JSON.stringify(seLayout),
   )
   check(
-    'T5: the buttons show the new emojis',
-    (await js(`[...document.querySelectorAll('.grade-buttons .grade-icon')].map((e) => e.textContent).join(' ')`)) === '🗑️ 💀 🎲 🔥',
-    await js(`[...document.querySelectorAll('.grade-buttons .grade-icon')].map((e) => e.textContent).join(' ')`),
+    'T14 AC2: the buttons show the arrows of their swipes, colored only on the arrow',
+    (await js(`[...document.querySelectorAll('.grade-buttons .grade-icon [data-icon]')].map((e) => e.dataset.icon + ':' + getComputedStyle(e).color).join(' ')`)) === 'down:rgb(138, 141, 149) left:rgb(232, 105, 91) up:rgb(224, 176, 74) right:rgb(76, 195, 138)' && (await js(`[...document.querySelectorAll('.grade-buttons .grade-label')].every((e) => getComputedStyle(e).color === 'rgb(201, 203, 209)')`)),
+    await js(`[...document.querySelectorAll('.grade-buttons .grade-icon [data-icon]')].map((e) => e.dataset.icon + ':' + getComputedStyle(e).color).join(' ')`),
   )
   await screenshot('card-se')
   await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 2, mobile: true })
@@ -1573,6 +1601,109 @@ try {
   check('T9: trashing the last word of the season also shows "Season 2 unlocked!"', await waitFor(`document.getElementById('win')?.innerText.includes('Season 2 unlocked!')`, 4000), await js(`document.getElementById('win')?.innerText || 'no win'`))
   await waitFor(`!document.getElementById('win')`, 6000)
   await key('Escape')
+
+  // ---------------------------------------------------------------------------------------------
+  // T13: words from a Google Sheet (the fake sheet above, the real Google is never asked)
+  // ---------------------------------------------------------------------------------------------
+  const SHEET_ID = '1FakeSheetForTests0123456789abcdefghijklmnop'
+  const SHEET_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit?usp=sharing`
+  const basicWord = builtIn.slowa.map((w) => ({ ...w, talia: builtIn.nazwa })).find((w) => isBasic(w) && w.id === w.w)
+  const lockedWord = studied.slice(2100).find((w) => w.id === w.w)
+  const csvRow = (cells) => cells.map((c) => `"${c.replaceAll('"', '""')}"`).join(',')
+  const sheetCsv = (rows) => [csvRow(['english', 'polish', 'sentence', 'sentence pl']), ...rows.map(csvRow)].join('\n')
+  const sheetRow = ['hiccup', 'czkawka', 'I have hiccups after lunch.', 'Mam czkawkę po obiedzie.']
+  const firstRows = [sheetRow, [basicWord.w, 'z arkusza', '', ''], [lockedWord.w, 'z arkusza', '', ''], ['vague', '', '', '']]
+  const sheetText = () => js(`document.getElementById('sheet-section').innerText`)
+  const wordIn = (lib, id) => lib.slowa.find((w) => w.id === id)
+  fakeSheet = { type: 'text/csv; charset=utf-8', body: sheetCsv(firstRows) }
+  await cdp('Fetch.enable', { patterns: [{ urlPattern: 'https://docs.google.com/*' }] })
+  await setSave({ karty: {}, pominiete: {} })
+  if (await js(`!!document.getElementById('card')`)) await key('Escape')
+  await waitFor(`!!document.getElementById('play-reviews')`, 5000)
+  await openMenu()
+  check('T13: the menu has the Google Sheet section with a link field', await js(`!!document.getElementById('sheet-link') && document.getElementById('sheet-connect').disabled`))
+  await js(`document.getElementById('sheet-section').scrollIntoView({ block: 'start' }); 1`)
+  await js(`(() => { const f = document.getElementById('sheet-link'); f.value = 'not a link'; f.dispatchEvent(new Event('input', { bubbles: true })) })(); 1`)
+  await waitFor(`!document.getElementById('sheet-connect').disabled`)
+  await js(`document.getElementById('sheet-connect').click(); 1`)
+  check('T13: a text that is not a sheet link gets a clear message', await waitFor(`/not a Google Sheets link/.test(document.getElementById('sheet-error')?.textContent || '')`, 3000), await sheetText())
+  await js(`(() => { const f = document.getElementById('sheet-link'); f.value = ${JSON.stringify(SHEET_URL)}; f.dispatchEvent(new Event('input', { bubbles: true })) })(); 1`)
+  await waitFor(`!document.getElementById('sheet-connect').disabled`)
+  await js(`document.getElementById('sheet-connect').click(); 1`)
+  check('T13 AC1: connecting reads the sheet and says how many new words came', await waitFor(`document.getElementById('toast').textContent === '1 new word from Google Sheet'`, 6000), await toastText())
+  await waitFor(`!!document.getElementById('sheet-words')`, 3000)
+  const connected = await sheetText()
+  check('T13 AC1: the section counts every word of the sheet (also the ones already in another deck) and shows the time of the sync', /Words from the sheet\s+3/.test(connected) && /Synced today at \d\d:\d\d/.test(connected) && /1 new/.test(connected), connected.replace(/\n+/g, ' | '))
+  check('T13: a row without a translation is shown with its row number', /Row 5: no translation/.test(connected), connected.replace(/\n+/g, ' | '))
+  check('T13: the app asks for the CSV of the sheet, never for the sheet page', sheetRequests.length === 1 && sheetRequests.every((u) => u === `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1`), sheetRequests.join(' | '))
+  const sheetSave = (await saved()).ustawienia
+  check('T13: the link and the sync are saved in the settings, SAVE_VERSION stays 1', sheetSave.arkusz === `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit` && sheetSave.arkuszSynchro?.nowe === 1 && (await saved()).wersja === 1, JSON.stringify(sheetSave))
+  await screenshot('sheet-connected')
+  const s1 = await library()
+  check('T13: a new sheet word goes to the sheet deck with its sentences', JSON.stringify(wordIn(s1, 'hiccup')) === JSON.stringify({ id: 'hiccup', w: 'hiccup', pl: sheetRow[1], zdanie: sheetRow[2], zdaniePl: sheetRow[3], talia: 'Google Sheet' }) && s1.talie.some((d) => d.nazwa === 'Google Sheet'), JSON.stringify(wordIn(s1, 'hiccup')))
+  const basicBefore = builtIn.slowa.find((w) => w.id === basicWord.id)
+  check(
+    'T13 AC4: a word already in the built-in deck keeps its content and only gets the sheet mark',
+    wordIn(s1, basicWord.id).zArkusza === true && wordIn(s1, basicWord.id).pl === basicBefore.pl && wordIn(s1, basicWord.id).talia === builtIn.nazwa && wordIn(s1, lockedWord.id).zArkusza === true,
+    JSON.stringify(wordIn(s1, basicWord.id)),
+  )
+  await js(`document.getElementById('menu').querySelector('.close').click(); 1`)
+  await wait(300)
+  await play()
+  const askedOrder = []
+  for (let i = 0; i < 3; i++) {
+    await waitForFreshCard()
+    askedOrder.push(await cardWord())
+    await revealAndGrade('right')
+  }
+  check('T13 AC2: the next round starts with the words from the sheet, also an A1 word and a word of a later season', JSON.stringify(askedOrder) === JSON.stringify([basicWord.w, lockedWord.w, 'hiccup']), askedOrder.join(', '))
+  const sheetCard = JSON.stringify((await saved()).karty.hiccup)
+  check('T13: grading a sheet word saves its progress', !!(await saved()).karty.hiccup, sheetCard)
+
+  // AC3: the app reads the sheet by itself when it opens.
+  fakeSheet = { type: 'text/csv; charset=utf-8', body: sheetCsv([...firstRows, ['wanderlust', 'żądza podróży', 'Her wanderlust took her to Peru.', 'Żądza podróży zaniosła ją do Peru.']]) }
+  await js(`window.__old = 1`)
+  await cdp('Page.reload', {})
+  await waitFor(`!window.__old && document.documentElement.dataset.ready === '1'`, 15000)
+  check('T13 AC3: opening the app brings the new row without pressing anything', await waitFor(`document.getElementById('toast').textContent === '1 new word from Google Sheet'`, 8000), await toastText())
+  check('T13 AC3: the new word is in the library', !!wordIn(await library(), 'wanderlust'))
+
+  // AC4: a row deleted from the sheet leaves the word and its progress, a changed row updates the word.
+  fakeSheet = { type: 'text/csv; charset=utf-8', body: sheetCsv([['wanderlust', 'żądza podróży, włóczęgostwo', '', '']]) }
+  if (await js(`!!document.getElementById('card')`)) await key('Escape')
+  await openMenu()
+  await js(`document.getElementById('sheet-section').scrollIntoView({ block: 'start' }); 1`)
+  await js(`document.getElementById('sheet-sync').click(); 1`)
+  check('T13 AC4: "Sync now" reports the changed word', await waitFor(`document.getElementById('toast').textContent === 'Updated 1 word from Google Sheet'`, 6000), await toastText())
+  const s2 = await library()
+  check('T13 AC4: a word deleted from the sheet stays with its progress', !!wordIn(s2, 'hiccup') && JSON.stringify((await saved()).karty.hiccup) === sheetCard)
+  check('T13 AC4: a changed row updates the translation and keeps the sentence', wordIn(s2, 'wanderlust').pl === 'żądza podróży, włóczęgostwo' && wordIn(s2, 'wanderlust').zdanie === 'Her wanderlust took her to Peru.', JSON.stringify(wordIn(s2, 'wanderlust')))
+
+  // AC5: a sheet that is not shared, and no internet.
+  const syncBefore = (await saved()).ustawienia.arkuszSynchro
+  const countBefore = s2.slowa.length
+  fakeSheet = { status: 200, type: 'text/html; charset=utf-8', body: '<html><title>Sign in</title></html>' }
+  await js(`document.getElementById('sheet-sync').click(); 1`)
+  check('T13 AC5: a sheet that is not shared gets the message how to share it', await waitFor(`/Anyone with the link/.test(document.getElementById('sheet-error')?.textContent || '')`, 6000), await sheetText())
+  await screenshot('sheet-not-shared')
+  fakeSheet = null
+  await cdp('Network.enable', {})
+  await cdp('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+  await waitFor(`!navigator.onLine`, 3000)
+  await js(`document.getElementById('sheet-sync').click(); 1`)
+  check('T13 AC5: without internet "Sync now" says so', await waitFor(`/No internet/.test(document.getElementById('sheet-error')?.textContent || '')`, 6000), await sheetText())
+  check('T13 AC5: a failed sync changes no words and keeps the last sync time', (await library()).slowa.length === countBefore && JSON.stringify((await saved()).ustawienia.arkuszSynchro) === JSON.stringify(syncBefore))
+  await screenshot('sheet-offline')
+  await cdp('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+  await waitFor(`navigator.onLine`, 3000)
+
+  // Disconnecting forgets only the link.
+  await js(`window.confirm = (text) => { window.__sheetQuestion = text; return true }`)
+  await js(`document.getElementById('sheet-disconnect').click(); 1`)
+  check('T13: "Disconnect" asks, forgets the link and keeps the words', (await waitFor(`!!document.getElementById('sheet-link')`, 3000)) && /stay in the app/.test(await js(`window.__sheetQuestion`)) && (await saved()).ustawienia.arkusz === '' && (await library()).slowa.length === countBefore)
+  await js(`document.getElementById('menu').querySelector('.close').click(); 1`)
+  await cdp('Fetch.disable', {})
+  fakeSheet = null
 
   check('no JS errors in the console', consoleErrors.length === 0, consoleErrors.join(' | '))
 } catch (error) {

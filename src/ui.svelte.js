@@ -41,14 +41,9 @@ class ViewState {
   // Hidden buttons for the screen reader under the card: null is a hidden footer.
   actions = $state.raw(null)
 
-  // Feedback during study (T3): the bar over the card (null outside study), floating XP texts, a burst in the grade
-  // color (nr starts the animation again) and the win over the screen (null when there is none).
+  // Feedback during study: the bar over the card (null outside study) and the win over the screen (null when there
+  // is none).
   hud = $state.raw(null)
-  floaters = $state.raw([])
-  burst = $state.raw({ nr: 0, tone: 'yes' })
-  // T8: the big combo explosion over the whole screen (nr starts it again) and the screen shake (nr too).
-  mega = $state.raw({ nr: 0 })
-  shake = $state.raw({ nr: 0 })
   win = $state.raw(null)
 
   // The card on the study screen and its visual state (classes, movement under the finger).
@@ -86,6 +81,12 @@ class ViewState {
   addDisabled = $state(true)
   addLabel = $state('Add')
   addError = $state('')
+
+  // T13: the Google Sheet section in the menu.
+  sheetLink = $state('')
+  sheetBusy = $state(false)
+  sheetError = $state('')
+  sheetRowErrors = $state.raw([])
 
   newCard() {
     this.card = freshCard()

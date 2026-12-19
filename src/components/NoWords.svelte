@@ -4,7 +4,6 @@
 </script>
 
 <section class="screen">
-  <div class="logo">🃏</div>
   <h2>Add words to start</h2>
   <p class="muted">Load the built-in words, played in seasons of 1000 with the most common first, or paste your own list. Words stay on the phone and work offline.</p>
   <div class="buttons">

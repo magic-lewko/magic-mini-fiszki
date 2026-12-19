@@ -44,6 +44,8 @@ export function normalizeWord(raw, deck = '') {
   if (meanings.length > 1) word.znaczenia = meanings
   const deckName = text(deck)
   if (deckName) word.talia = deckName
+  // T13: the mark of a word asked for in the Google Sheet stays in a backup too.
+  if (raw.zArkusza === true) word.zArkusza = true
   return { word }
 }
 

@@ -35,6 +35,18 @@ test('grade labels and swipes have a tone, icon and direction', () => {
   assert.equal(t.STUDY_RULES.length, 7)
 })
 
+test('T14: every grade and swipe shows the arrow of its own direction, no emoji', () => {
+  for (const g of Object.values(t.GRADES)) assert.equal(g.icon, g.direction)
+  for (const [direction, swipe] of Object.entries(t.SWIPES)) assert.equal(swipe.icon, direction)
+  assert.deepEqual(t.GRADE_ICONS, { discard: 'down', no: 'left', almost: 'up', yes: 'right' })
+})
+
+test('T15: the day at the top of the home screen', () => {
+  assert.equal(t.dayLabel(new Date(2026, 11, 18, 9, 0)), 'Fri 18 Dec')
+  assert.equal(t.dayLabel(new Date(2026, 8, 6, 23, 59)), 'Sun 6 Sep')
+  assert.equal(t.dayLabel(new Date(2027, 0, 4)), 'Mon 4 Jan')
+})
+
 test('markWord finds the studied word with an ending, irregular forms stay unmarked', () => {
   const match = (sentence, word) => t.markWord(sentence, word).match
   assert.equal(match('Where did you get that bag?', 'get'), 'get')
