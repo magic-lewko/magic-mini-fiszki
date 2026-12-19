@@ -52,6 +52,8 @@ function sampleState() {
     samouczekGestow: true,
     wylaczoneTalie: [],
     dzwieki: false,
+    arkusz: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcd/edit#gid=0',
+    arkuszSynchro: { czas: '2026-09-15T07:30:00.000Z', nowe: 2 },
   }
   state.ostatniaKopia = '2026-09-10T08:00:00.000Z'
   return state
@@ -459,6 +461,8 @@ test('settings outside the allowed values go back to defaults', () => {
     samouczekGestow: false,
     wylaczoneTalie: [],
     dzwieki: true,
+    arkusz: '',
+    arkuszSynchro: null,
   })
   assert.deepEqual(result.state.dzis, { data: '', sekundy: 0, dodatkoweNowe: 0, powtorki: 0 })
   // 40 new per day dropped out of the options list, but the saved setting stays.

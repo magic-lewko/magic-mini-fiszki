@@ -8,6 +8,7 @@ import * as storage from './storage.js'
 import * as database from './database.js'
 import { buildCollisions, indexKey } from './collisions.js'
 import { addDeck, merge, parsePasted } from './words.js'
+import { SHEET_DECK, csvUrl, mergeSheet, sheetAddress, sheetLink, wordsFromSheet } from './sheet.js'
 import { vibrate } from './haptics.js'
 import { speak } from './speech.js'
 import { comboPitch, playSound } from './sounds.js'
@@ -16,7 +17,6 @@ import {
   CARDS_WITH_TIP,
   DAYS_TO_BACKUP_REMINDER,
   END_CELEBRATION_MS,
-  FLOATER_MS,
   FLY_OUT_MS,
   FLY_OUT_NO_MOTION_MS,
   GRADES,
@@ -26,6 +26,7 @@ import {
   SKIP_TIP,
   capitalize,
   count,
+  dayLabel,
   daysSince,
   errorText,
   formatTime,
@@ -34,6 +35,17 @@ import {
   wordsForDeck,
 } from './text.js'
 import { flash, reducedMotion, setMessage, toast, ui } from './ui.svelte.js'
+
+// T13: the app reads the Google Sheet when it opens and when it comes back to the screen. The gap only stops the
+// start and the return to the screen from reading it twice; a word added in Claude a moment ago still comes.
+const SHEET_SYNC_GAP_MS = 5000
+const SHEET_TIMEOUT_MS = 15000
+const SHEET_NOT_SHARED =
+  'Could not read the sheet. In Google Sheets tap Share, set "Anyone with the link" to Viewer, and check the link.'
+// A private sheet sends the browser to the Google login, which the browser blocks: that looks like a network error.
+const SHEET_NOT_READ =
+  'Could not read the sheet. Check the internet. If it works, in Google Sheets tap Share and set "Anyone with the link" to Viewer.'
+const SHEET_OFFLINE = 'No internet. The words from the last sync stay in the app.'
 
 let state = storage.defaultState()
 let words = []
@@ -66,13 +78,25 @@ let importSource = null
 let importResult = null
 let previewTimer = 0
 let savingWords = false
-// Feedback during study (T3): study time of the sitting, the queue of wins over the screen, floating XP.
+
+// One writer of the word library at a time: the sheet sync, adding words, a backup, removing a deck and "Reload words"
+// each save the whole library, so two at once would lose the words of the first one.
+function lockLibrary() {
+  if (savingWords) {
+    toast('Words are being saved. Try again in a moment.', 'important')
+    return false
+  }
+  savingWords = true
+  return true
+}
+// Feedback during study (T3): study time of the sitting and the queue of wins over the screen.
 let sittingSeconds = 0
 let winQueue = []
 let winTimer = 0
-let floaterNr = 0
 let sittingStart = null
 let homeTimer = 0
+let sheetSyncing = false
+let lastSheetSync = 0
 
 // Domain data for components (menu, banners). Reading through a getter tracks ui.version, so the view
 // is counted again after every save.
@@ -212,13 +236,13 @@ const sound = (name, pitch = 1) => {
   if (state.ustawienia.dzwieki) playSound(name, pitch)
 }
 
-// The bar over the card during study (T3): round progress, combo with its multiplier, XP of today and the level.
+// The bar over the card during study (T14): cards today of the daily goal, cards in a row with the multiplier and
+// the round progress. XP and the level still count and are saved (expRazem, historia), the bar only does not show them.
 function refreshHud() {
   if (!session) {
     ui.hud = null
     return
   }
-  const level = study.levelFromXp(state.expRazem)
   const goal = study.dailyGoal(state.historia, state.ustawienia)
   ui.hud = {
     training: session.training,
@@ -227,33 +251,13 @@ function refreshHud() {
     total: session.total,
     combo: session.combo,
     multiplier: study.comboMultiplier(session.combo),
-    xpToday: study.xpToday(state.historia),
-    level: level.level,
-    levelRatio: level.ratio,
-    goalRatio: goal.ratio,
     goalDone: goal.done,
     goal: goal.goal,
   }
 }
 
-// "+50 XP" pops out of the card and flies into the XP counter at the top (T8), a multiplier rise gets a big "x2!".
-function floatText(text, tone, big = false) {
-  floaterNr += 1
-  const id = floaterNr
-  let fly = null
-  if (!big) {
-    // The way to the XP counter, measured now: the floaters start at the top middle of their box.
-    const box = document.querySelector('.floaters')?.getBoundingClientRect()
-    const target = document.getElementById('hud-xp')?.getBoundingClientRect()
-    if (box && target) fly = { x: Math.round(target.left + target.width / 2 - (box.left + box.width / 2)), y: Math.round(target.top + target.height / 2 - box.top - 16) }
-  }
-  ui.floaters = [...ui.floaters, { id, text, tone, big, fly }]
-  setTimeout(() => {
-    ui.floaters = ui.floaters.filter((f) => f.id !== id)
-  }, FLOATER_MS)
-}
-
-// Wins over the whole screen (T3): the end of a round, a new level, the daily goal and a milestone of known words.
+// Wins over the whole screen (T3, look A): the end of a round, the daily goal, a new season and a milestone of known
+// words. There is no level win: the level still counts, but is not shown.
 // They come one after another, each goes away by itself or with a tap, and study goes on under them.
 function celebrate(wins) {
   if (!wins.length) return
@@ -275,8 +279,10 @@ export function skipWin() {
   if (ui.win) nextWin()
 }
 
+// Look A: the round win says where the day stands, not how much XP the round gave.
 function roundWin(done) {
-  return { ...WINS.round, kind: 'round', title: `Round ${done.round} done`, line: `+${done.roundXp} XP` }
+  const goal = study.dailyGoal(state.historia, state.ustawienia)
+  return { ...WINS.round, kind: 'round', title: `Round ${done.round} done`, line: `${goal.done}/${goal.goal} today` }
 }
 
 // T9: the last word of a season opens the next one, with the biggest win of all. A grade, a skip or a word marked
@@ -298,8 +304,6 @@ function winsAfterGrade(before) {
     const line = left <= 0 ? 'Bonus words' : p.season ? `${left} to finish season ${p.season}` : `${left} to the goal`
     wins.push({ ...WINS.milestone, kind: 'milestone', title: `${milestone} words`, line })
   }
-  const level = study.levelFromXp(state.expRazem).level
-  if (level > before.level) wins.push({ ...WINS.level, kind: 'level', title: `Level ${level}`, line: 'Level up!' })
   const goal = study.dailyGoal(state.historia, state.ustawienia)
   if (goal.reached && !before.goalReached) wins.push({ ...WINS.goal, kind: 'goal', title: 'Daily goal!', line: `${goal.goal} cards today` })
   return wins
@@ -630,7 +634,6 @@ export function gradeCard(grade) {
   const was = {
     known: progressBefore.known,
     season: progressBefore.season,
-    level: study.levelFromXp(state.expRazem).level,
     goalReached: study.dailyGoal(state.historia, state.ustawienia, now).reached,
   }
 
@@ -656,24 +659,14 @@ export function gradeCard(grade) {
   undo = snapshot
 
   const done = study.sessionDone(session)
-  const tone = GRADES[finalGrade].tone
-  // Feedback after every grade (T3): XP rising from the card, a burst in the grade color, a sound and a vibration.
-  // A multiplier rise (x2, x3, x4) and every fifth card in a row get a strong edge flash.
-  // T8: every grade explodes in its color, a multiplier rise (x2, x3, x4) explodes over the whole screen and shakes it,
-  // and every fifth card in a row gets the big explosion with its own shout.
-  floatText(`+${session.gained} XP`, tone)
-  ui.burst = { nr: ui.burst.nr + 1, tone }
+  // Feedback after every grade (T14): the card flies out, a sound, a vibration and a thin flash on the screen edge.
+  // No bursts, flying XP or screen shake. A multiplier rise (x2, x3, x4) and every fifth card in a row get their own
+  // sound and a stronger edge flash; the multiplier itself is the text in the bar over the card.
   if (session.multiplierUp) {
-    const multiplier = study.comboMultiplier(session.combo)
-    floatText(`COMBO x${multiplier}!`, 'combo', true)
-    ui.mega = { nr: ui.mega.nr + 1 }
-    ui.shake = { nr: ui.shake.nr + 1 }
     sound('multiplier')
     vibrate('combo')
     flash('yes')
   } else if (session.bonus) {
-    floatText(`${session.combo} COMBO!`, 'combo', true)
-    ui.mega = { nr: ui.mega.nr + 1 }
     sound('combo')
     vibrate('combo')
     flash('yes')
@@ -901,10 +894,9 @@ function closeTutorial() {
   }
 }
 
-// The sitting summary (T2): what the sitting gave - cards, new words, XP, the best combo and the time,
-// and how many cards wait tomorrow (T4): always when there are any, as a warning when the number is heavy.
-function sessionSummary(now) {
-  const tomorrow = study.tomorrowForecast({
+// How many cards wait tomorrow (T4), on the home screen always (look A), as a warning when the number is heavy.
+const tomorrowForecast = (now) =>
+  study.tomorrowForecast({
     words,
     cards: state.karty,
     settings: state.ustawienia,
@@ -912,17 +904,18 @@ function sessionSummary(now) {
     skipped: state.pominiete,
     disabledDecks: state.ustawienia.wylaczoneTalie,
   })
+
+// The sitting summary (T2, look A "Last sitting"): cards, new words, the time and the best run. XP still counts in the
+// save, it is only not shown.
+function sessionSummary() {
   return {
-    title: session.training ? 'Training done' : 'Great sitting!',
+    title: session.training ? 'Last training' : 'Last sitting',
     numbers: [
       { value: session.graded || 0, label: plural(session.graded || 0, 'card', 'cards'), key: 'cards' },
-      { value: session.newWords || 0, label: plural(session.newWords || 0, 'new word', 'new words'), key: 'new' },
-      { value: `+${session.xp}`, label: 'XP', key: 'xp' },
-      { value: session.bestCombo || 0, label: 'best combo', key: 'combo' },
+      { value: session.newWords || 0, label: 'new', key: 'new' },
       { value: formatTime(sittingSeconds), label: 'time', key: 'time' },
+      { value: session.bestCombo || 0, label: 'best run', key: 'combo' },
     ],
-    tomorrow: tomorrow.count > 0 ? `${count(tomorrow.count, 'card waits', 'cards wait')} tomorrow.` : '',
-    tomorrowHeavy: tomorrow.heavy,
     from: sittingStart,
   }
 }
@@ -934,7 +927,7 @@ function showSessionEnd(counts = true) {
   // A session counts to recovering the streak: two sessions within 48 h after a break give back the days before it.
   if (counts) state.streak = study.countSession(state.streak, now).streak
   saveState()
-  const summary = sessionSummary(now)
+  const summary = sessionSummary()
   vibrate('end')
   showHome(summary)
   if (ui.screen !== 'home') return
@@ -947,8 +940,8 @@ function showSessionEnd(counts = true) {
   celebrationTimer = setTimeout(endCelebration, END_CELEBRATION_MS)
 }
 
-// The home screen: level, daily goal, streak, the 3000 words goal and the Play button, with the sitting summary
-// after study. It shows after a sitting, after leaving study and when there is nothing to play now.
+// The home screen (look A): cards today of the daily goal, the streak, the season, tomorrow and the Play button, with
+// the last sitting after study. It shows after a sitting, after leaving study and when there is nothing to play now.
 export function showHome(summary = null) {
   forgetUndo()
   session = null
@@ -969,10 +962,10 @@ export function showHome(summary = null) {
     laterToday: day.laterToday,
     nextAt: day.nextAt,
     catchUp: day.catchUp,
-    level: study.levelFromXp(state.expRazem),
-    xpTotal: state.expRazem,
     goal: study.dailyGoal(state.historia, state.ustawienia, now),
     streak: study.currentStreak(state.streak, now),
+    tomorrow: tomorrowForecast(now),
+    today: dayLabel(now),
   })
   // With nothing to play now the screen says when cards come back. Learning cards can be played
   // LEARN_AHEAD_MINUTES before their time, so the home screen refreshes itself then and "Play" does not stay grey
@@ -1043,25 +1036,36 @@ export function toggleDeck(name, enabled) {
 }
 
 export async function removeDeck(name) {
-  const result = study.withoutDeck({ words, cards: state.karty, skipped: state.pominiete }, name)
-  const wordCount = count(result.removedWords, 'word', 'words')
-  const cardCount = count(result.removedCards, 'progress card', 'progress cards')
-  if (!confirm(`Remove the deck "${name}"? You will lose ${wordCount} and ${cardCount}.`)) return
-  if (!(await ensureLibrary())) {
-    toast('The saved deck did not load, so removing could overwrite it. Close and open the app.', 'error')
-    return
-  }
-  const library = { words: result.words, decks: decks.filter((d) => d.nazwa !== name) }
+  const preview = study.withoutDeck({ words, cards: state.karty, skipped: state.pominiete }, name)
+  const wordCount = count(preview.removedWords, 'word', 'words')
+  const cardCount = count(preview.removedCards, 'progress card', 'progress cards')
+  // With the sheet still connected its rows would come back at the next sync, also the words from the trash,
+  // so removing the sheet deck disconnects the sheet too.
+  const sheetToo = name === SHEET_DECK && !!state.ustawienia.arkusz
+  const question = `Remove the deck "${name}"? You will lose ${wordCount} and ${cardCount}.${sheetToo ? ' The Google Sheet will be disconnected too.' : ''}`
+  if (!confirm(question)) return
+  if (!lockLibrary()) return
   try {
-    await database.saveLibrary(library)
-  } catch (error) {
-    toast(`Could not remove the deck: ${errorText(error)}`, 'error')
-    return
+    if (!(await ensureLibrary())) {
+      toast('The saved deck did not load, so removing could overwrite it. Close and open the app.', 'error')
+      return
+    }
+    const result = study.withoutDeck({ words, cards: state.karty, skipped: state.pominiete }, name)
+    const library = { words: result.words, decks: decks.filter((d) => d.nazwa !== name) }
+    try {
+      await database.saveLibrary(library)
+    } catch (error) {
+      toast(`Could not remove the deck: ${errorText(error)}`, 'error')
+      return
+    }
+    setLibrary(library)
+    state.karty = result.cards
+    state.pominiete = result.skipped
+  } finally {
+    savingWords = false
   }
-  setLibrary(library)
-  state.karty = result.cards
-  state.pominiete = result.skipped
   state.ustawienia = { ...state.ustawienia, wylaczoneTalie: disabledDecks().filter((n) => n !== name) }
+  if (sheetToo) state.ustawienia = { ...state.ustawienia, arkusz: '', arkuszSynchro: null }
   saveState()
   refreshBar()
   refreshMenu()
@@ -1110,14 +1114,17 @@ export async function reloadWords() {
     if (!confirm(`Could not make an emergency copy of the current state (${errorText(error)}). Reload anyway?`)) return
   }
   const library = { words: parsed.words, decks: addDeck([], { name: parsed.name, source: parsed.source }) }
+  if (!lockLibrary()) return
   try {
     await database.saveLibrary(library)
+    libraryLoaded = true
+    setLibrary(library)
   } catch (error) {
     toast(`Could not save the words: ${errorText(error)}. Nothing changed.`, 'error')
     return
+  } finally {
+    savingWords = false
   }
-  libraryLoaded = true
-  setLibrary(library)
   state = storage.resetProgress(state)
   saveState()
   forgetUndo()
@@ -1125,6 +1132,107 @@ export async function reloadWords() {
   closeAddWords()
   showHome()
   toast(`Loaded ${count(parsed.words.length, 'word', 'words')}. Remove the ones you know in Menu > Words.`, 'important')
+}
+
+// T13: words from a Google Sheet. Claude (with the "fiszki" skill) or the user adds rows, and the app reads the sheet
+// as CSV through its link. Reading never removes a word and never touches progress (sheet.js: mergeSheet).
+
+export async function connectSheet() {
+  const address = sheetAddress(ui.sheetLink)
+  if (!address) {
+    ui.sheetError = 'This is not a Google Sheets link. Copy it from the address bar of the sheet or from Share.'
+    return
+  }
+  ui.sheetError = ''
+  ui.sheetLink = ''
+  changeSetting('arkusz', sheetLink(address))
+  await syncSheet(true)
+}
+
+export function disconnectSheet() {
+  if (!confirm('Disconnect the Google Sheet? The words it added stay in the app.')) return
+  state.ustawienia = { ...state.ustawienia, arkusz: '', arkuszSynchro: null }
+  ui.sheetError = ''
+  ui.sheetRowErrors = []
+  saveState()
+  refreshMenu()
+}
+
+// `byHand`: the "Sync now" button. Without it (start, back to the screen) the sync is quiet when there is no internet,
+// and waits SHEET_SYNC_GAP_MS between reads.
+export async function syncSheet(byHand = false) {
+  const address = sheetAddress(state.ustawienia.arkusz)
+  if (!address || sheetSyncing) return
+  if (!byHand && (savingWords || !navigator.onLine || Date.now() - lastSheetSync < SHEET_SYNC_GAP_MS)) return
+  sheetSyncing = true
+  ui.sheetBusy = true
+  lastSheetSync = Date.now()
+  let locked = false
+  try {
+    let text = ''
+    let failure = ''
+    try {
+      const response = await fetch(csvUrl(address), { cache: 'no-store', signal: AbortSignal.timeout?.(SHEET_TIMEOUT_MS) })
+      // A sheet that is not shared answers with a login page or an error, never with CSV.
+      if (!response.ok || !(response.headers.get('content-type') || '').includes('text/csv')) failure = 'not shared'
+      else text = await response.text()
+    } catch {
+      failure = navigator.onLine ? 'network' : 'offline'
+    }
+    if (failure === 'offline') {
+      if (byHand) ui.sheetError = SHEET_OFFLINE
+      return
+    }
+    // After a good sync a network error is most likely a short break (iOS right after coming back), so an automatic
+    // sync stays quiet then and the words of the last sync stay.
+    if (failure === 'network' && !byHand && state.ustawienia.arkuszSynchro) return
+    if (failure) {
+      ui.sheetError = failure === 'network' ? SHEET_NOT_READ : SHEET_NOT_SHARED
+      return
+    }
+    const r = wordsFromSheet(text)
+    ui.sheetRowErrors = r.errors.slice(0, MAX_ERRORS_IN_PREVIEW).map((e) => `Row ${e.nr}: ${e.error}`)
+    if (r.generalError) {
+      ui.sheetError = r.generalError
+      return
+    }
+    // The merge is counted on the library of this moment, under the lock, so a save that runs at the same time
+    // (adding words, a backup) is never overwritten.
+    if (savingWords) {
+      if (byHand) toast('Words are being saved. Try again in a moment.', 'important')
+      return
+    }
+    savingWords = true
+    locked = true
+    if (!(await ensureLibrary())) {
+      ui.sheetError = 'The saved deck did not load, so adding could overwrite it. Close and open the app.'
+      return
+    }
+    const m = mergeSheet(words, r.words)
+    if (m.added || m.updated || m.unlocked) {
+      const needsDeck = m.added && !decks.some((d) => d.nazwa === SHEET_DECK)
+      const library = { words: m.words, decks: needsDeck ? addDeck(decks, { name: SHEET_DECK, source: 'Google Sheet' }) : decks }
+      try {
+        await database.saveLibrary(library)
+      } catch (error) {
+        ui.sheetError = `Could not save the words on the phone: ${errorText(error)}`
+        return
+      }
+      setLibrary(library)
+    }
+    ui.sheetError = ''
+    state.ustawienia = { ...state.ustawienia, arkuszSynchro: { czas: new Date().toISOString(), nowe: m.added } }
+    saveState()
+    refreshBar()
+    if (m.added) toast(`${count(m.added, 'new word', 'new words')} from Google Sheet`)
+    else if (byHand) toast(m.updated || m.unlocked ? `Updated ${count(m.updated + m.unlocked, 'word', 'words')} from Google Sheet` : 'No new words in the sheet.')
+    if (ui.screen === 'no-words' && words.length) showHome()
+    else refreshHome()
+  } finally {
+    if (locked) savingWords = false
+    sheetSyncing = false
+    ui.sheetBusy = false
+  }
 }
 
 // The word list: actions on a single word.
@@ -1384,19 +1492,24 @@ export async function loadBackup(file) {
   }
   // The deck from the backup in its order, words not in the backup stay at the end. First the deck, then progress:
   // if saving the deck fails, nothing changes.
-  const ids = new Set(result.library.words.map((w) => w.id))
-  const names = new Set(result.library.decks.map((d) => d.nazwa))
-  const library = {
-    words: [...result.library.words, ...words.filter((w) => !ids.has(w.id))],
-    decks: [...result.library.decks, ...decks.filter((d) => !names.has(d.nazwa))],
-  }
+  if (!lockLibrary()) return
   try {
-    await database.saveLibrary(library)
-  } catch (error) {
-    toast(`Could not save the deck: ${errorText(error)}. The backup was not loaded.`, 'error')
-    return
+    const ids = new Set(result.library.words.map((w) => w.id))
+    const names = new Set(result.library.decks.map((d) => d.nazwa))
+    const library = {
+      words: [...result.library.words, ...words.filter((w) => !ids.has(w.id))],
+      decks: [...result.library.decks, ...decks.filter((d) => !names.has(d.nazwa))],
+    }
+    try {
+      await database.saveLibrary(library)
+    } catch (error) {
+      toast(`Could not save the deck: ${errorText(error)}. The backup was not loaded.`, 'error')
+      return
+    }
+    setLibrary(library)
+  } finally {
+    savingWords = false
   }
-  setLibrary(library)
   state = storage.mergeStates(state, result.state)
   saveState()
   closeMenu()
@@ -1501,14 +1614,13 @@ export async function loadWordsFile(file) {
 }
 
 export async function addWords() {
-  if (!importResult || savingWords) return
+  if (!importResult || !lockLibrary()) return
   const r = importResult
   const showError = (text) => {
     ui.addDisabled = false
     ui.addLabel = 'Add'
     ui.addError = text
   }
-  savingWords = true
   ui.addDisabled = true
   ui.addLabel = 'Saving…'
   try {
@@ -1538,7 +1650,7 @@ export async function addWords() {
 // Global events
 
 // The round win does not stop touches (T3): the first swipe of the next round reaches the card, and the first touch
-// anywhere closes the win. Bigger wins (level, daily goal, milestone) stop touches and close with a tap (Win.svelte).
+// anywhere closes the win. Bigger wins (daily goal, season, milestone) stop touches and close with a tap (Win.svelte).
 export function onPointerDown() {
   if (ui.win?.kind === 'round') skipWin()
 }
@@ -1595,6 +1707,7 @@ export function onVisibilityChange() {
   refreshHome()
   registration?.update().catch(() => {})
   checkOffline()
+  syncSheet()
 }
 
 // A one-time migration: cards graded in bulk ("Already know" after 8 days) would come back on one day in a big wave,
@@ -1626,6 +1739,8 @@ async function run() {
   // new words that collide with freshly introduced ones. After the first count it lives in IndexedDB.
   await prepareCollisions().catch(() => {})
   document.documentElement.dataset.ready = '1'
+  // T13: new words from the Google Sheet come in the background, so the first card does not wait for the network.
+  afterFirstRender(() => syncSheet())
   // The app opens at once on a card (E). The home screen shows only when there is nothing to review.
   if (words.length) {
     startSession()

@@ -1072,6 +1072,8 @@ test('default settings after the engine rebuild', () => {
     samouczekGestow: false,
     wylaczoneTalie: [],
     dzwieki: true,
+    arkusz: '',
+    arkuszSynchro: null,
   })
   assert.deepEqual(s.NEW_PER_DAY_OPTIONS, [5, 8, 10, 15, 20, 30])
   assert.deepEqual(s.REVIEW_CAP_OPTIONS, [40, 60, 100, 0])

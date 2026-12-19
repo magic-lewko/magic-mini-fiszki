@@ -16,6 +16,7 @@
   // (get, run, set) has one sentence on the front too, so it is clear which meaning is asked.
   import * as study from '../study.js'
   import { GRADE_ICONS, SWIPES, markWord } from '../text.js'
+  import Icon from './Icon.svelte'
   import { ui } from '../ui.svelte.js'
   import { exitToHome, gradeCard, isBusy, pronounce, reveal, skipCurrent, undoGrade } from '../app.svelte.js'
 
@@ -190,10 +191,12 @@
   }}
   onclick={click}
 >
+  <!-- Which side is asked (look A): a quiet caption in the corner, so the big word stays the only thing that leads. -->
+  <span class="card-side" id="card-side">{data.direction === 'en' ? 'English' : 'Polish'}</span>
   {#if data.direction === 'en'}
     <div class="word">{word.w}</div>
     {#if front}<div class="sentence front-sentence" id="front-sentence">{front.before}{#if front.match}<mark>{front.match}</mark>{/if}{front.after}</div>{/if}
-    <button class="speaker" type="button" aria-label="Pronunciation" onclick={() => pronounce(word.w)}>🔊</button>
+    <button class="speaker" type="button" aria-label="Pronunciation" onclick={() => pronounce(word.w)}><Icon name="speaker" /></button>
     <div class="reveal">
       {#if meanings.length > 1}
         {@render meaningList()}
@@ -206,22 +209,22 @@
     <div class="translation big">{word.pl}</div>
     <div class="reveal">
       <div class="word">{word.w}</div>
-      <div class="pronunciation"><button class="speaker" type="button" aria-label="Pronunciation" onclick={() => pronounce(word.w)}>🔊</button></div>
+      <div class="pronunciation"><button class="speaker" type="button" aria-label="Pronunciation" onclick={() => pronounce(word.w)}><Icon name="speaker" /></button></div>
       {#if meanings.length > 1}{@render meaningList()}{:else}{@render sentences(meanings[0])}{/if}
     </div>
   {/if}
   <!-- The cross ends study. It is on the card, not in the top bar: the bar must stay a clean progress bar,
        and a 44 px touch target would not fit there without pushing the card down. -->
-  <button class="close on-card no-reveal" type="button" aria-label="End study" onclick={exitToHome}>✕</button>
+  <button class="close on-card no-reveal" type="button" aria-label="End study" onclick={exitToHome}><Icon name="close" /></button>
   <input class="haptic" type="checkbox" switch tabindex="-1" aria-hidden="true" />
-  {#if c.result}<div class="result" aria-hidden="true">{c.result.icon}</div>{/if}
+  {#if c.result}<div class="result" aria-hidden="true"><Icon name={c.result.icon} /></div>{/if}
 </div>
 
 <!-- The four grades as buttons (the same as the swipes). Each button has its own haptic switch (haptics.js),
      so on the iPhone every grade vibrates. The screen reader has its own buttons in the footer. -->
 <div class="grade-buttons" aria-hidden="true">
-  <button class="grade-button discard" id="grade-discard" type="button" tabindex="-1" onclick={skipCurrent}><span class="grade-icon">{GRADE_ICONS.discard}</span><span class="grade-label">Trash</span></button>
-  <button class="grade-button no" id="grade-no" type="button" tabindex="-1" onclick={() => gradeCard(1)}><span class="grade-icon">{GRADE_ICONS.no}</span><span class="grade-label">Don't know</span></button>
-  <button class="grade-button almost" id="grade-almost" type="button" tabindex="-1" onclick={() => gradeCard(2)}><span class="grade-icon">{GRADE_ICONS.almost}</span><span class="grade-label">Not sure</span></button>
-  <button class="grade-button yes" id="grade-yes" type="button" tabindex="-1" onclick={() => gradeCard(3)}><span class="grade-icon">{GRADE_ICONS.yes}</span><span class="grade-label">Know</span></button>
+  <button class="grade-button discard" id="grade-discard" type="button" tabindex="-1" onclick={skipCurrent}><span class="grade-icon"><Icon name={GRADE_ICONS.discard} /></span><span class="grade-label">Trash</span></button>
+  <button class="grade-button no" id="grade-no" type="button" tabindex="-1" onclick={() => gradeCard(1)}><span class="grade-icon"><Icon name={GRADE_ICONS.no} /></span><span class="grade-label">Don't know</span></button>
+  <button class="grade-button almost" id="grade-almost" type="button" tabindex="-1" onclick={() => gradeCard(2)}><span class="grade-icon"><Icon name={GRADE_ICONS.almost} /></span><span class="grade-label">Not sure</span></button>
+  <button class="grade-button yes" id="grade-yes" type="button" tabindex="-1" onclick={() => gradeCard(3)}><span class="grade-icon"><Icon name={GRADE_ICONS.yes} /></span><span class="grade-label">Know</span></button>
 </div>

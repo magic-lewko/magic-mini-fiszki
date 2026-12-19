@@ -19,9 +19,11 @@
   import Banners from './Banners.svelte'
   import MenuStats from './MenuStats.svelte'
   import MenuDecks from './MenuDecks.svelte'
+  import MenuSheet from './MenuSheet.svelte'
   import MenuWords from './MenuWords.svelte'
   import MenuSettings from './MenuSettings.svelte'
   import MenuOffline from './MenuOffline.svelte'
+  import Icon from './Icon.svelte'
 
   const state = $derived(model.state)
   const canUndo = $derived(!!model.session && !!model.undo)
@@ -38,7 +40,7 @@
 <div class="overlay-backdrop" onclick={closeMenu}></div>
 <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
 <section class="sheet" role="dialog" aria-label="Menu">
-  <header class="sheet-header"><h2>Menu</h2><button class="close" type="button" aria-label="Close" onclick={closeMenu}>✕</button></header>
+  <header class="sheet-header"><h2>Menu</h2><button class="close" type="button" aria-label="Close" onclick={closeMenu}><Icon name="close" /></button></header>
   <div class="sheet-body">
     <div class="section">
       <Banners />
@@ -51,6 +53,7 @@
     </div>
     <MenuStats />
     <MenuDecks />
+    <MenuSheet />
     <MenuWords />
     {#if state.zgloszenia.length}
       <div class="section">

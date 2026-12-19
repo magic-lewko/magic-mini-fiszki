@@ -16,21 +16,19 @@ export const FLY_OUT_NO_MOTION_MS = 80
 // A short note after a grade lowered by time, and a flash on the edge at every fifth correct card.
 export const NOTE_MS = 900
 export const FLASH_MS = 300
-// "+50 XP" rising from the card after a grade (T3).
-export const FLOATER_MS = 1150
 // Wins over the screen (T3): how long each stays (a tap ends it sooner) and its sound. A round is short, so it does
-// not break the flow; a level, the daily goal and a milestone are rarer, so they get more time.
+// not break the flow; the daily goal and a milestone are rarer, so they get more time. No level win (look A).
 export const WINS = {
   round: { ms: 1100, sound: 'round' },
   goal: { ms: 1700, sound: 'goal' },
-  level: { ms: 1900, sound: 'level' },
   milestone: { ms: 2200, sound: 'milestone' },
   // T9: a new season is the biggest moment, so it stays the longest.
   season: { ms: 2600, sound: 'level' },
 }
 
-// One emoji per action (T5), the same on the grade buttons, the swipe marker and the stamp after a grade.
-export const GRADE_ICONS = { discard: '🗑️', no: '💀', almost: '🎲', yes: '🔥' }
+// One arrow per action (T14): the direction of its swipe, the same on the grade buttons, the swipe marker and the
+// stamp after a grade. These are names of icons in components/Icon.svelte.
+export const GRADE_ICONS = { discard: 'down', no: 'left', almost: 'up', yes: 'right' }
 
 // Three status channels: color (class), sign and fly-out direction of the card. Color alone is not enough (WCAG 1.4.1,
 // about 8% of men have a color vision deficiency).
@@ -109,6 +107,17 @@ export const skippedCardsText = (n) => `Skipped ${count(n, 'broken card', 'broke
 // A local clock time as "19:40".
 export const clockTime = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 
+// T13: when the Google Sheet was read last, as "Synced today at 12:30".
+export function syncedText(sync, now = new Date()) {
+  if (!sync?.czas) return 'Not synced yet'
+  const time = new Date(sync.czas)
+  const day = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+  const when =
+    day(time) === day(now) ? 'today' : day(time) === day(yesterday) ? 'yesterday' : time.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  return `Synced ${when} at ${clockTime(sync.czas)}`
+}
+
 // The home screen when nothing is waiting now. "Come back tomorrow" only when it is true: cards that come back
 // later today get the time of the first one.
 export function doneForNowText(laterToday, nextAt) {
@@ -116,6 +125,11 @@ export function doneForNowText(laterToday, nextAt) {
   const first = laterToday > 1 ? `, the first at ${clockTime(nextAt)}` : ` at ${clockTime(nextAt)}`
   return `All done for now. ${count(laterToday, 'card comes', 'cards come')} back later today${first}.`
 }
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+// The day at the top of the home screen (look A): "Thu 18 Dec". Own names, so every system writes it the same way.
+export const dayLabel = (date) => `${WEEKDAYS[(date.getDay() + 6) % 7]} ${date.getDate()} ${MONTHS[date.getMonth()]}`
 
 // Time on the result screen: m:ss, without a sentence.
 export function formatTime(seconds) {

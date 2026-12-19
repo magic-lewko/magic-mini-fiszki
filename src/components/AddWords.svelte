@@ -4,6 +4,7 @@
   import { ui } from '../ui.svelte.js'
   import { listen } from './listen.js'
   import { addWords, closeAddWords, deckNameChanged, importDeckName, model, pastedChanged } from '../app.svelte.js'
+  import Icon from './Icon.svelte'
 
   // The link to a backup only with an empty deck, counted when the sheet opens.
   const noWords = !model.words.length
@@ -13,7 +14,7 @@
 <div class="overlay-backdrop"></div>
 <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
 <section class="sheet full" role="dialog" aria-label="Add words">
-  <header class="sheet-header"><h2>Add words</h2><button class="close" type="button" aria-label="Close" onclick={closeAddWords}>✕</button></header>
+  <header class="sheet-header"><h2>Add words</h2><button class="close" type="button" aria-label="Close" onclick={closeAddWords}><Icon name="close" /></button></header>
   <div class="sheet-body">
     <p class="caption">Paste a list or load a .json or .txt file. In text, one line is one word: english ; polish, then optionally ; sentence ; Polish sentence (a tab can be used instead of a semicolon). Case matters: May and may are two different words. Progress of existing words stays.</p>
     <div class="button-row"><label class="button" for="words-file">Load from file</label><span class="muted" id="file-info">{ui.fileInfo}</span></div>

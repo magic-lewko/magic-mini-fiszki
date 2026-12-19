@@ -30,6 +30,7 @@ import {
   withDefaultStreak,
 } from './study.js'
 import { normalizeWord } from './words.js'
+import { sheetAddress, sheetLink } from './sheet.js'
 
 export const KEY = 'mmf-v1'
 export const KEY_PREVIOUS = 'mmf-v1-poprzedni'
@@ -219,6 +220,13 @@ function fixedSettings(s) {
   } else {
     result.wylaczoneTalie = []
   }
+  // T13: the Google Sheet link is kept only in its one clean form, and the last sync only when it is whole.
+  const sheet = typeof s.arkusz === 'string' ? sheetAddress(s.arkusz) : null
+  if (sheet) result.arkusz = sheetLink(sheet)
+  const sync = s.arkuszSynchro
+  if (result.arkusz && isObject(sync) && typeof sync.czas === 'string' && !Number.isNaN(Date.parse(sync.czas)) && nonNegative(sync.nowe)) {
+    result.arkuszSynchro = { czas: sync.czas, nowe: sync.nowe }
+  }
   return result
 }
 
@@ -404,7 +412,12 @@ export function mergeStates(current, fromBackup) {
     dzis: fromBackup.dzis.data > current.dzis.data ? fromBackup.dzis : current.dzis,
     historia: history,
     zgloszenia: reports,
-    ustawienia: current.ustawienia,
+    // Settings stay from this phone. Only the Google Sheet link comes from the backup to a phone without one (a new
+    // phone), without the time of its last sync.
+    ustawienia:
+      current.ustawienia.arkusz || !fromBackup.ustawienia?.arkusz
+        ? current.ustawienia
+        : { ...current.ustawienia, arkusz: fromBackup.ustawienia.arkusz, arkuszSynchro: null },
     ostatniaKopia: current.ostatniaKopia,
     // The one-time due date spread is about this phone, not about the backup file.
     rozproszono: current.rozproszono || 0,

@@ -2,13 +2,14 @@
   // The "How to learn" screen (D3): a short guide, each rule from research.
   import { STUDY_RULES } from '../text.js'
   import { closeGuide } from '../app.svelte.js'
+  import Icon from './Icon.svelte'
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="overlay-backdrop" onclick={closeGuide}></div>
 <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
 <section class="sheet" role="dialog" aria-label="How to learn">
-  <header class="sheet-header"><h2>How to learn</h2><button class="close" type="button" aria-label="Close" onclick={closeGuide}>✕</button></header>
+  <header class="sheet-header"><h2>How to learn</h2><button class="close" type="button" aria-label="Close" onclick={closeGuide}><Icon name="close" /></button></header>
   <div class="sheet-body">
     <p class="rule-intro">Seven rules, each from research. The rest is details.</p>
     {#each STUDY_RULES as [title, text], i}

@@ -1,26 +1,22 @@
-/* Palette and tokens v4 (T3): a game look - a deep violet background with light, bright status colors.
-   Contrasts by WCAG 2.1 on the card surface #1d1736: text 16.5:1, muted 8.3:1, know 11:1, almost 11.5:1,
-   dont-know 6.6:1, xp 12.6:1. Status is never color alone: every grade also has its sign and direction.
-   The Play button has white bold 19 px text (large text, 3:1 needed) on a violet to pink gradient (5.7:1 to 3.9:1). */
+/* Palette and tokens v5 (T14, look A "Graphite"): a neutral graphite with no brand color. Color is only on the grades
+   (know, almost, dont-know); everything else is graphite and off-white. Status is never color alone: every grade also
+   has its arrow and its direction. Contrasts by WCAG 2.1 are measured by contrast.test.mjs. */
 :root {
   color-scheme: dark;
-  --bg: #0f0b1f;
-  --surface: #1d1736;
-  --surface-2: #2a2250;
-  --line: #3b3268;
-  --text: #f7f5ff;
-  --muted: #b9b2d8;
-  --know: #34e3a4;
-  --almost: #ffc83d;
-  --dont-know: #ff6f61;
-  --info: #5cc8ff;
-  --xp: #ffd84d;
-  --combo: #ff5ca8;
-  --level: #a98bff;
-  --on-accent: #0b0b0d;
-  --play: linear-gradient(135deg, #7c4dff 0%, #e83e8c 100%);
-  --gold: linear-gradient(135deg, #ffe27a 0%, #ffb02e 100%);
-  --margin: 14px;
+  --bg: #0b0c0e;
+  --surface: #131417;
+  --surface-2: #1b1d21;
+  --line: #25272c;
+  --text: #ececee;
+  --text-2: #c9cbd1;
+  --muted: #8a8d95;
+  --know: #4cc38a;
+  --almost: #e0b04a;
+  --dont-know: #e8695b;
+  --info: #8a8d95;
+  --on-accent: #0b0c0e;
+  --play: #ececee;
+  --margin: 18px;
 
   /* Where the content may start at the top. In a home screen app iOS 26 and later blurs the page under the status
      bar, also some way below the safe area (WebKit bug 301994). No CSS turns the blur off: on an iPhone screenshot
@@ -59,35 +55,12 @@ body {
   color: var(--text);
 }
 
-/* Two soft color glows behind everything, so the dark background is not flat. The top one starts under the iPhone
-   status bar (T6): the bar is see-through, and a violet glow behind the clock looked like a blurred top of the screen. */
-body {
-  background:
-    radial-gradient(120% 70% at 0% 12%, rgba(124, 77, 255, 0.32) 0%, transparent 60%),
-    radial-gradient(90% 60% at 110% 105%, rgba(232, 62, 140, 0.22) 0%, transparent 60%),
-    var(--bg);
-}
-
-/* T6: the strip under the status bar (with the iOS blur zone) is the plain background color, then it fades into the
-   glow. A plain color looks the same blurred, so the blur is not seen. Behind all content (z-index -1). */
-body::before {
-  content: '';
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: -1;
-  height: calc(var(--safe-top) + 28px);
-  background: linear-gradient(var(--bg) 0, var(--bg) var(--safe-top), transparent 100%);
-  pointer-events: none;
-}
-
 /* The whole page is stuck to the screen: no scrolling, no rubber band and no selection. `touch-action: manipulation`
    turns off zoom by double tap, so the viewport does not have to block zoom for good. */
 body {
   position: fixed;
   inset: 0;
-  font: 16px/1.5 -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, 'Segoe UI', Roboto, sans-serif;
+  font: 16px/1.45 -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, 'Segoe UI', Roboto, sans-serif;
   touch-action: manipulation;
   -webkit-user-select: none;
   user-select: none;
@@ -127,6 +100,30 @@ p {
 
 .small {
   font-size: 14px;
+}
+
+/* Line icons (components/Icon.svelte): they take the text color of their place. */
+.icon {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Which side of the card is asked: a quiet caption in the top left corner (look A). */
+.card-side {
+  position: absolute;
+  top: 18px;
+  left: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 
 /* Only for the screen reader. This is how the grade buttons are hidden on the study screen: they are real, have
@@ -192,11 +189,11 @@ p {
 }
 
 .bar-known {
-  background: linear-gradient(90deg, var(--level), var(--know));
+  background: var(--muted);
 }
 
 .bar-solid {
-  background: #7ff0cd;
+  background: var(--text);
 }
 
 
@@ -218,14 +215,15 @@ p {
 
 .menu-button {
   flex: none;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  padding: 0;
   border: 1px solid var(--line);
-  border-radius: 50%;
+  border-radius: 12px;
   background: transparent;
-  color: var(--muted);
-  font-size: 20px;
-  line-height: 1;
+  color: var(--text);
   transition: background var(--time-tap) ease-out;
 }
 
@@ -252,12 +250,11 @@ p {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 44px 22px;
+  gap: 14px;
+  padding: 48px 24px;
   border: 1px solid var(--line);
-  border-radius: 26px;
-  background: linear-gradient(165deg, #261e48 0%, var(--surface) 55%, #171230 100%);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  border-radius: 20px;
+  background: var(--surface);
   text-align: center;
   overflow: hidden;
   touch-action: none;
@@ -273,7 +270,7 @@ p {
 }
 
 #app.studying .top {
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 /* During study the screen shows only the word: no deck bar. */
@@ -285,7 +282,7 @@ p {
 #app.studying .stage {
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 #app.studying .card {
@@ -305,24 +302,25 @@ p {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-/* Two fixed rows (T5): the icon row and a label row two lines high. So every icon stands at the same height, and a
-   label that wraps on a narrow phone ("Don't know" at 375 px) stays centered both ways instead of pushing its icon up. */
+/* Two rows (T5, look A): the arrow 10 px from the top edge, the label under it. The content starts at the top, so every
+   arrow stands at the same height also when a label wraps on a narrow phone, and the grid makes the buttons of a row
+   equally high. */
 .grade-button {
   min-height: 64px;
   display: grid;
-  grid-template-rows: 26px 2.2em;
+  grid-template-rows: 22px auto;
   justify-items: center;
-  align-items: center;
-  align-content: center;
-  gap: 2px;
-  padding: 6px 4px;
+  align-items: start;
+  align-content: start;
+  gap: 4px;
+  padding: 9px 4px 8px;
   border: 1px solid var(--line);
-  border-radius: 18px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.1;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
   transition: transform var(--time-tap) ease-out, background var(--time-tap) ease-out;
 }
 
@@ -332,8 +330,13 @@ p {
 }
 
 .grade-icon {
-  font-size: 22px;
-  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+
+.grade-icon .icon {
+  width: 22px;
+  height: 22px;
 }
 
 .grade-label {
@@ -346,25 +349,20 @@ p {
   text-wrap: balance;
 }
 
-.grade-button.yes {
-  border-color: var(--know);
-  background: rgba(52, 227, 164, 0.12);
+/* Look A: the buttons are graphite, only the arrow has the grade color. */
+.grade-button.yes .icon {
   color: var(--know);
 }
 
-.grade-button.no {
-  border-color: var(--dont-know);
-  background: rgba(255, 111, 97, 0.12);
+.grade-button.no .icon {
   color: var(--dont-know);
 }
 
-.grade-button.almost {
-  border-color: var(--almost);
-  background: rgba(255, 200, 61, 0.1);
+.grade-button.almost .icon {
   color: var(--almost);
 }
 
-.grade-button.discard {
+.grade-button.discard .icon {
   color: var(--muted);
 }
 
@@ -397,14 +395,11 @@ p {
 
 
 .card {
-  transition: border-color 600ms linear, box-shadow var(--time-tap) ease-out;
+  transition: border-color 600ms linear;
 }
 
-/* A micro reaction when the swipe threshold is crossed (I): the card gets the direction outline and a highlight,
-   before the user lets go. The scale itself is in the transform, because that one follows the finger. */
-.card.threshold {
-  box-shadow: 0 0 22px rgba(0, 0, 0, 0.45);
-}
+/* A micro reaction when the swipe threshold is crossed (I): the card gets the direction outline before the user
+   lets go. The scale itself is in the transform, because that one follows the finger. */
 
 .card.swipe-right {
   border-color: var(--know);
@@ -419,7 +414,7 @@ p {
 }
 
 .card.swipe-down {
-  border-color: var(--info);
+  border-color: var(--muted);
 }
 
 /* The card fly-out carries the result: it flies in the swipe direction, with a rotation on a horizontal move (I). */
@@ -485,12 +480,15 @@ p {
   z-index: 4;
   display: grid;
   place-items: center;
-  font-size: 104px;
-  font-weight: 900;
-  line-height: 1;
   opacity: 0;
   pointer-events: none;
   animation: flash var(--time-fly-out) var(--ease-in) forwards;
+}
+
+.result .icon {
+  width: 72px;
+  height: 72px;
+  stroke-width: 2.5;
 }
 
 @keyframes flash {
@@ -543,10 +541,10 @@ p {
 }
 
 .word {
-  font-size: clamp(36px, 11vw, 60px);
-  font-weight: 800;
+  font-size: clamp(34px, 11.8vw, 56px);
+  font-weight: 650;
   line-height: 1.05;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   overflow-wrap: anywhere;
 }
 
@@ -586,12 +584,15 @@ p {
 .speaker {
   position: relative;
   z-index: 2;
-  width: 52px;
-  height: 52px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: 50%;
-  background: var(--surface-2);
-  font-size: 22px;
+  background: transparent;
+  color: var(--text);
   transition: transform var(--time-tap) ease-out;
 }
 
@@ -606,16 +607,18 @@ p {
 }
 
 .translation {
-  font-size: clamp(26px, 8vw, 40px);
-  font-weight: 700;
+  font-size: clamp(24px, 7.7vw, 38px);
+  font-weight: 600;
   line-height: 1.15;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
   color: var(--text);
   overflow-wrap: anywhere;
 }
 
 .translation.big {
-  font-size: clamp(30px, 9.5vw, 48px);
+  font-size: clamp(30px, 10.5vw, 50px);
+  font-weight: 650;
+  letter-spacing: -0.025em;
   color: var(--text);
 }
 
@@ -721,14 +724,15 @@ p {
    in every place of the app looked like an accident. On the card we only position it and dim it. */
 .card .close.on-card {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  opacity: 0.45;
-  transition: opacity var(--time-tap) ease-out;
+  top: 8px;
+  right: 8px;
+  padding: 0;
+  border-color: transparent;
+  transition: color var(--time-tap) ease-out;
 }
 
 .card .close.on-card:active {
-  opacity: 1;
+  color: var(--text);
 }
 
 .training-mark {
@@ -747,8 +751,8 @@ p {
   align-items: center;
   gap: 8px;
   width: 100%;
-  margin-top: 10px;
-  padding-top: 16px;
+  margin-top: 6px;
+  padding-top: 18px;
   border-top: 1px solid var(--line);
   opacity: 0;
   transform: translateY(10px);
@@ -786,10 +790,11 @@ p {
   display: grid;
   gap: 6px;
   justify-items: center;
-  padding: 12px 22px;
-  border: 3px solid currentColor;
-  border-radius: 18px;
-  background: rgba(18, 18, 18, 0.82);
+  min-width: 112px;
+  padding: 12px 20px;
+  border: 1px solid currentColor;
+  border-radius: 14px;
+  background: var(--surface);
   transform: translate(-50%, -50%) scale(0.92);
   opacity: 0;
   pointer-events: none;
@@ -802,14 +807,19 @@ p {
 }
 
 .swipe-icon {
-  font-size: 44px;
-  font-weight: 900;
-  line-height: 1;
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+}
+
+.swipe-icon .icon {
+  width: 36px;
+  height: 36px;
 }
 
 .swipe-label {
-  font-size: 15px;
-  font-weight: 800;
+  font-size: 13px;
+  font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -827,7 +837,7 @@ p {
 }
 
 .swipe-marker.discard {
-  color: var(--info);
+  color: var(--muted);
 }
 
 /* Level and part of speech chips stand on the back of the card, in smaller print (B). */
@@ -982,59 +992,10 @@ p {
 }
 
 
-/* The home screen: its own styles are at the end of the file (T2, T3). */
-
-.deck-summary {
-  width: 100%;
-  display: grid;
-  gap: 8px;
-  justify-items: center;
-}
-
-.deck-track {
-  position: relative;
-  width: 100%;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--line);
-  overflow: hidden;
-}
-
-.deck-track i {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  transform-origin: left;
-  transition: transform 600ms var(--ease-celebrate);
-}
-
-.deck-track .known {
-  background: linear-gradient(90deg, var(--level), var(--know));
-}
-
-.deck-track .solid {
-  background: #7ff0cd;
-}
-
-.deck-count {
-  font-size: 15px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-}
-
 .home-buttons {
   width: 100%;
   display: grid;
   gap: 10px;
-}
-
-/* The session end screen (D): at most three numbers and the same buttons as on the home screen. */
-.session-end {
-  width: 100%;
-  display: grid;
-  gap: 12px;
-  justify-items: center;
 }
 
 .stats.three {
@@ -1231,66 +1192,30 @@ p {
   filter: brightness(1.15);
 }
 
+/* Look A: the main button of a screen is off-white with graphite text, the same as Play. */
 .button.primary {
-  border-color: var(--know);
-  background: var(--know);
+  border-color: var(--play);
+  background: var(--play);
   color: var(--on-accent);
 }
 
-/* Play: the main button of the app, a gradient with a slow glow, so it calls to a new round. */
+/* Play: the main button of the app (look A): off-white with graphite text, the only light surface on the screen.
+   No glow and no shine: it leads by contrast alone. */
 .button.play {
+  min-height: 56px;
   border: 0;
+  border-radius: 14px;
   background: var(--play);
-  color: #fff;
-  /* The home screen scrolls, so it cuts anything wider than its 4 px padding: the blur is at most 4 px more than
-     the negative spread, and the glow shows only under the button. */
-  box-shadow: 0 16px 22px -18px rgba(124, 77, 255, 0.95);
-  animation: play-glow 2.4s ease-in-out infinite;
+  color: var(--on-accent);
+  font-size: 17px;
+  font-weight: 400;
+  letter-spacing: 0.01em;
 }
 
-.button.play:disabled {
-  animation: none;
-  box-shadow: none;
-}
-
-@keyframes play-glow {
-  50% {
-    box-shadow: 0 18px 22px -18px rgba(232, 62, 140, 1);
-  }
-}
-
-/* T8: a shine runs over Play every few seconds, so it keeps calling. */
-.button.play {
-  position: relative;
-  overflow: hidden;
-}
-
-.button.play::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 40%;
-  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.45), transparent);
-  transform: translateX(-150%) skewX(-20deg);
-  animation: play-shine 3.2s ease-in-out infinite;
-  pointer-events: none;
-}
-
-.button.play:disabled::after {
-  display: none;
-}
-
-@keyframes play-shine {
-  0%,
-  55% {
-    transform: translateX(-150%) skewX(-20deg);
-  }
-  85%,
-  100% {
-    transform: translateX(350%) skewX(-20deg);
-  }
+/* A link that looks like a button ("Open sheet"). */
+a.button {
+  color: var(--text);
+  text-decoration: none;
 }
 
 .button.small {
@@ -1399,11 +1324,13 @@ p {
   flex: none;
   width: 44px;
   height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: 50%;
   background: transparent;
   color: var(--muted);
-  font-size: 16px;
 }
 
 .sheet-body {
@@ -1485,7 +1412,7 @@ p {
 .mini-track i {
   display: block;
   height: 100%;
-  background: var(--know);
+  background: var(--text);
   transform-origin: left;
 }
 
@@ -1524,20 +1451,21 @@ p {
   background: transparent;
 }
 
+/* Look A: the intensity is graphite to off-white, not green: color stays only on the grades. */
 .heatmap .s1 {
-  background: #0d4436;
+  background: #33363c;
 }
 
 .heatmap .s2 {
-  background: #0f6a51;
+  background: #55585f;
 }
 
 .heatmap .s3 {
-  background: #0e9070;
+  background: #8a8d95;
 }
 
 .heatmap .s4 {
-  background: var(--know);
+  background: var(--text);
 }
 
 /* The "How to learn" screen (D3): seven rules, each from research. This text is meant to be read, so the line is
@@ -1569,7 +1497,7 @@ p {
 .rule-number {
   flex: none;
   width: 24px;
-  color: var(--know);
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1687,8 +1615,8 @@ p {
 }
 
 .segments button[aria-pressed='true'] {
-  border-color: var(--know);
-  background: var(--know);
+  border-color: var(--text);
+  background: var(--text);
   color: var(--on-accent);
 }
 
@@ -1722,7 +1650,7 @@ p {
 }
 
 .toggle[aria-checked='true'] {
-  background: var(--know);
+  background: var(--text);
 }
 
 .toggle[aria-checked='true']::after {
@@ -1970,7 +1898,6 @@ p {
     animation-duration: 80ms;
   }
   .deck-progress i,
-  .deck-track i,
   .mini-track i,
   .toggle::after {
     transition-duration: 80ms;
@@ -1984,9 +1911,9 @@ p {
   }
 }
 
-/* ===== Game feedback (T3): the bar over the card, XP floaters, bursts, wins and the new home screen ===== */
+/* ===== Look A (T14): the bar over the card, wins and the home screen ===== */
 
-/* During study the header is the HUD, and the hidden goal bar takes no space. */
+/* During study the header is the bar over the card, and the hidden goal bar takes no space. */
 #app.studying .deck-progress {
   position: absolute;
   width: 0;
@@ -1996,142 +1923,50 @@ p {
   flex: 1;
   min-width: 0;
   display: grid;
-  gap: 6px;
+  gap: 8px;
 }
 
 .hud-row {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: baseline;
+  gap: 10px;
   min-width: 0;
-}
-
-.hud-spacer {
-  flex: 1;
-}
-
-.hud-chip {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: rgba(29, 23, 54, 0.85);
+  font-size: 14px;
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.hud-level {
-  padding-left: 4px;
-  color: var(--level);
-}
-
-.hud-level-ring {
-  width: 20px;
-  height: 20px;
-  transform: rotate(-90deg);
-}
-
-.ring-track {
-  fill: none;
-  stroke: var(--line);
-  stroke-width: 3;
-}
-
-.ring-fill {
-  fill: none;
-  stroke: var(--level);
-  stroke-width: 3;
-  stroke-linecap: round;
-  transition: stroke-dasharray 500ms var(--ease-celebrate);
-}
-
-.hud-goal.done {
-  border-color: var(--know);
-  color: var(--know);
-}
-
-.hud-combo {
-  color: var(--muted);
-  transition: border-color 200ms, color 200ms, box-shadow 200ms;
-}
-
-.hud-combo-count {
-  display: inline-block;
-  min-width: 1ch;
+.hud-row b {
   color: var(--text);
-  animation: pop 260ms var(--ease-celebrate);
-}
-
-.hud-combo-label {
   font-weight: 600;
 }
 
-.hud-combo.on {
-  border-color: var(--combo);
-  color: var(--combo);
+.hud-combo {
+  margin-left: auto;
 }
 
-.hud-combo.on .hud-combo-count {
-  color: var(--combo);
-}
-
+/* The multiplier is plain text in a thin frame: x2, x3, x4. */
 .hud-multiplier {
+  margin-left: 6px;
   padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--combo);
-  color: #fff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
   font-size: 12px;
+  font-weight: 600;
 }
 
-.hud-combo.x3 .hud-multiplier {
-  background: linear-gradient(135deg, var(--combo), #ff8a3d);
-}
-
-.hud-combo.x4 .hud-multiplier {
-  background: var(--gold);
-  color: var(--on-accent);
-}
-
-.hud-combo.x2,
-.hud-combo.x3,
-.hud-combo.x4 {
-  box-shadow: 0 0 14px rgba(255, 92, 168, 0.45);
-}
-
-.hud-xp {
-  border-color: rgba(255, 216, 77, 0.5);
-  color: var(--xp);
-}
-
-.hud-xp-value {
-  display: inline-block;
-  animation: pop 260ms var(--ease-celebrate);
-}
-
-@keyframes pop {
-  from {
-    transform: scale(1.45);
-  }
-}
-
-/* The round in steps: each cleared card lights one up, with the round number before them. */
+/* The round in steps: each cleared card fills one, with the round number before them. */
 .round-row {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: baseline;
+  gap: 10px;
 }
 
 .hud-round {
   flex: none;
-  font-size: 12px;
-  font-weight: 800;
+  font-size: 13px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -2140,958 +1975,313 @@ p {
   flex: 1;
   display: flex;
   gap: 4px;
-  height: 7px;
+  height: 3px;
 }
 
 .round-track i {
   flex: 1;
-  border-radius: 999px;
+  border-radius: 2px;
   background: var(--line);
-  transition: background 220ms ease-out, box-shadow 220ms ease-out;
+  transition: background 220ms ease-out;
 }
 
 .round-track i.filled {
-  background: linear-gradient(90deg, var(--level), var(--know));
-  box-shadow: 0 0 8px rgba(52, 227, 164, 0.55);
+  background: var(--text);
 }
 
-/* While a win is on the screen, the XP texts under it would show through, so they hide. The combo shout stays over
-   the win (T8): x2, x3 and x4 always come with the 10th card of a round, so it would never be seen otherwise. */
-body:has(.win) .floater:not(.big) {
-  visibility: hidden;
-}
-
-/* "+50 XP" rising from the middle of the card. */
-.floaters {
-  position: fixed;
-  left: 0;
-  right: 0;
-  top: 32%;
-  z-index: 31;
-  display: grid;
-  justify-items: center;
-  pointer-events: none;
-}
-
-.floater {
-  grid-area: 1 / 1;
-  font-size: 26px;
-  font-weight: 900;
-  color: var(--xp);
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
-  animation: float-up 900ms var(--ease-celebrate) forwards;
-}
-
-.floater.no {
-  color: var(--dont-know);
-}
-
-.floater.almost {
-  color: var(--almost);
-}
-
-.floater.big {
-  margin-top: 40px;
-  font-size: 34px;
-  background: linear-gradient(90deg, #ff5ca8, #ffd84d);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation-name: float-up-big;
-}
-
-@keyframes float-up {
-  0% {
-    transform: translateY(10px) scale(0.7);
-    opacity: 0;
-  }
-  20% {
-    transform: translateY(0) scale(1.1);
-    opacity: 1;
-  }
-  100% {
-    transform: translateY(-70px) scale(1);
-    opacity: 0;
-  }
-}
-
-@keyframes float-up-big {
-  0% {
-    transform: scale(0.4) rotate(-8deg);
-    opacity: 0;
-  }
-  25% {
-    transform: scale(1.25) rotate(3deg);
-    opacity: 1;
-  }
-  70% {
-    transform: scale(1) rotate(0);
-    opacity: 1;
-  }
-  100% {
-    transform: translateY(-40px);
-    opacity: 0;
-  }
-}
-
-/* T8: a grade explosion from the middle of the card in the grade color: 24 sparks (dots and stars), two shock rings and
-   three grade emojis. "Know" flies the farthest, "Don't know" is smaller. Nothing here catches touch, and only transform
-   and opacity move, so it stays smooth on the iPhone. */
-.burst,
-.mega-burst {
-  position: absolute;
-  left: 50%;
-  top: 45%;
-  z-index: 7;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-  --power: 1;
-  --spark: var(--know);
-}
-
-.burst.burst-no {
-  --power: 0.6;
-  --spark: var(--dont-know);
-}
-
-.burst.burst-almost {
-  --power: 0.8;
-  --spark: var(--almost);
-}
-
-.burst i,
-.mega-burst i {
-  position: absolute;
-  left: calc(var(--size) / -2);
-  top: calc(var(--size) / -2);
-  width: var(--size);
-  height: var(--size);
-  border-radius: 50%;
-  background: var(--spark);
-  box-shadow: 0 0 10px var(--spark);
-  opacity: 0;
-}
-
-.burst i.star,
-.mega-burst i.star {
-  left: calc(var(--size) * -0.9);
-  top: calc(var(--size) * -0.9);
-  width: calc(var(--size) * 1.8);
-  height: calc(var(--size) * 1.8);
-  border-radius: 0;
-  background: #fff6c2;
-  clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
-}
-
-.burst.go i {
-  animation: spark 620ms var(--ease-celebrate) var(--delay) both;
-}
-
-@keyframes spark {
-  0% {
-    opacity: 1;
-    transform: rotate(var(--angle)) translateY(0) scale(1.2);
-  }
-  70% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: rotate(var(--angle)) translateY(calc(var(--dist) * var(--power) * -1px)) rotate(160deg) scale(0.2);
-  }
-}
-
-.burst-ring {
-  position: absolute;
-  left: -40px;
-  top: -40px;
-  width: 80px;
-  height: 80px;
-  border: 3px solid var(--spark);
-  border-radius: 50%;
-  box-shadow: 0 0 18px var(--spark), inset 0 0 12px var(--spark);
-  opacity: 0;
-}
-
-.burst.go .burst-ring {
-  animation: shock 520ms var(--ease-celebrate) both;
-}
-
-.burst.go .burst-ring.second {
-  animation-delay: 90ms;
-  animation-duration: 640ms;
-}
-
-@keyframes shock {
-  0% {
-    opacity: 0.95;
-    transform: scale(0.2);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(calc(2.8 * var(--power)));
-  }
-}
-
-.burst-emoji {
-  position: absolute;
-  left: -16px;
-  top: -16px;
-  font-size: 32px;
-  font-style: normal;
-  line-height: 1;
-  opacity: 0;
-}
-
-.burst.go .burst-emoji {
-  animation: emoji-pop 760ms var(--ease-celebrate) both;
-}
-
-.burst.go .burst-emoji:nth-of-type(2) {
-  animation-delay: 70ms;
-}
-
-.burst.go .burst-emoji:nth-of-type(3) {
-  animation-delay: 35ms;
-}
-
-@keyframes emoji-pop {
-  0% {
-    opacity: 0;
-    transform: translate(0, 0) scale(0.3);
-  }
-  25% {
-    opacity: 1;
-    transform: translate(calc(var(--x) * 1px), calc(-70px * var(--power))) scale(1.35) rotate(calc(var(--x) * 0.4deg));
-  }
-  70% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(calc(var(--x) * 2.4px), calc(-170px * var(--power))) scale(0.8) rotate(calc(var(--x) * 1deg));
-  }
-}
-
-/* T8: the big combo explosion: 36 sparks in all the game colors and three rings, over the whole screen. It lives
-   outside #app, fixed to the screen and above the win (z-index 30). */
-.mega-burst {
-  position: fixed;
-  z-index: 31;
-}
-
-.mega-burst i {
-  background: var(--hue);
-  box-shadow: 0 0 14px var(--hue);
-}
-
-.mega-burst i.star {
-  background: var(--hue);
-}
-
-.mega-burst.go i {
-  animation: spark 950ms var(--ease-celebrate) var(--delay) both;
-}
-
-.mega-burst .burst-ring {
-  --spark: var(--combo);
-}
-
-.mega-burst .burst-ring.second {
-  --spark: var(--xp);
-}
-
-.mega-burst .burst-ring.third {
-  --spark: var(--know);
-}
-
-.mega-burst.go .burst-ring {
-  animation: shock-big 720ms var(--ease-celebrate) both;
-}
-
-.mega-burst.go .burst-ring.second {
-  animation-delay: 110ms;
-}
-
-.mega-burst.go .burst-ring.third {
-  animation-delay: 220ms;
-}
-
-@keyframes shock-big {
-  0% {
-    opacity: 1;
-    transform: scale(0.3);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(6.5);
-  }
-}
-
-/* T8: the screen shake of a multiplier rise (x2, x3, x4). Short, so the next swipe is not disturbed. */
-.stage.shake {
-  animation: shake 380ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
-}
-
-@keyframes shake {
-  10%,
-  90% {
-    transform: translate(-2px, 1px);
-  }
-  20%,
-  80% {
-    transform: translate(4px, -2px);
-  }
-  30%,
-  50%,
-  70% {
-    transform: translate(-8px, 2px) rotate(-0.5deg);
-  }
-  40%,
-  60% {
-    transform: translate(8px, -2px) rotate(0.5deg);
-  }
-}
-
-/* T8: "+50 XP" pops out of the card and flies into the XP counter, which flashes when it lands. */
-.floater.fly {
-  animation: fly-to-xp 640ms cubic-bezier(0.55, 0, 0.3, 1) forwards;
-}
-
-@keyframes fly-to-xp {
-  0% {
-    transform: translate(0, 12px) scale(0.6);
-    opacity: 0;
-  }
-  20% {
-    transform: translate(0, -10px) scale(1.4);
-    opacity: 1;
-  }
-  45% {
-    transform: translate(0, -18px) scale(1.1);
-    opacity: 1;
-  }
-  100% {
-    transform: translate(var(--fly-x), var(--fly-y)) scale(0.45);
-    opacity: 0.3;
-  }
-}
-
-/* The combo shout slams into the screen, above the middle, so it never covers the title of a win. */
-.floater.big {
-  margin-top: -80px;
-  font-size: 46px;
-  letter-spacing: 0.02em;
-  filter: drop-shadow(0 0 14px rgba(255, 92, 168, 0.75));
-  animation: slam 1100ms var(--ease-celebrate) forwards;
-}
-
-@keyframes slam {
-  0% {
-    transform: scale(3) rotate(-12deg);
-    opacity: 0;
-  }
-  18% {
-    transform: scale(0.9) rotate(2deg);
-    opacity: 1;
-  }
-  28% {
-    transform: scale(1.08) rotate(-1deg);
-  }
-  36% {
-    transform: scale(1) rotate(0);
-  }
-  80% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  100% {
-    transform: translateY(-50px) scale(0.9);
-    opacity: 0;
-  }
-}
-
-.hud-xp {
-  position: relative;
-}
-
-/* Only a growing shadow: a shadow never makes the bar wider, so the top never scrolls sideways. */
-.hud-xp-hit {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  opacity: 0;
-  pointer-events: none;
-  animation: xp-hit 420ms ease-out 520ms;
-}
-
-@keyframes xp-hit {
-  0% {
-    opacity: 1;
-    box-shadow: 0 0 0 1px var(--xp), 0 0 10px var(--xp);
-  }
-  100% {
-    opacity: 0;
-    box-shadow: 0 0 0 9px rgba(255, 216, 77, 0), 0 0 26px var(--xp);
-  }
-}
-
-/* The number keeps its size until the "+XP" lands (no backwards fill), then pops. */
-.hud-xp .hud-xp-value {
-  animation: pop 300ms var(--ease-celebrate) 520ms;
-}
-
-/* T8: the combo chip grows with the combo and burns from x2: a flickering flame and a pulsing glow, faster at x4. */
-.hud-combo {
-  position: relative;
-  transform: scale(var(--combo-scale, 1));
-  transform-origin: right center;
-  transition: transform 220ms var(--ease-celebrate), border-color 200ms, color 200ms, box-shadow 200ms;
-}
-
-.hud-fire {
-  display: inline-block;
-  transform-origin: 50% 90%;
-  animation: flicker 420ms ease-in-out infinite alternate;
-}
-
-@keyframes flicker {
-  from {
-    transform: scale(1) rotate(-6deg);
-  }
-  to {
-    transform: scale(1.25) rotate(6deg);
-  }
-}
-
-.hud-combo.x2,
-.hud-combo.x3,
-.hud-combo.x4 {
-  animation: combo-burn 900ms ease-in-out infinite alternate;
-}
-
-.hud-combo.x3 {
-  animation-duration: 650ms;
-}
-
-.hud-combo.x4 {
-  animation-duration: 420ms;
-}
-
-@keyframes combo-burn {
-  from {
-    box-shadow: 0 0 10px rgba(255, 92, 168, 0.45);
-  }
-  to {
-    box-shadow: 0 0 24px rgba(255, 138, 61, 0.9), inset 0 0 6px rgba(255, 216, 77, 0.8);
-  }
-}
-
-/* T8: a round step lights up with a jump and a shine running through it. */
-.round-track i {
-  position: relative;
-  overflow: hidden;
-}
-
-.round-track i.filled {
-  animation: step-pop 380ms var(--ease-celebrate);
-}
-
-.round-track i.filled::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.9), transparent);
-  transform: translateX(-100%);
-  animation: shine 600ms ease-out 80ms;
-}
-
-@keyframes step-pop {
-  40% {
-    transform: scaleY(2);
-  }
-}
-
-@keyframes shine {
-  to {
-    transform: translateX(100%);
-  }
-}
-
-/* A win over the whole screen. A tap anywhere closes it. */
+/* A win (look A): a calm panel in the middle with a title and one line. No confetti and no glow. A tap anywhere
+   closes it. */
 .win {
   position: fixed;
   inset: 0;
   z-index: 30;
   display: grid;
   place-items: center;
-  background: radial-gradient(circle at 50% 45%, rgba(124, 77, 255, 0.35), rgba(15, 11, 31, 0.82) 70%);
-  -webkit-backdrop-filter: blur(3px);
-  backdrop-filter: blur(3px);
+  padding: 24px;
+  background: rgba(11, 12, 14, 0.72);
   animation: fade 160ms ease-out;
-  overflow: hidden;
 }
 
 /* The round win lets touches through to the card, so a fast swipe is not lost (onPointerDown closes it). */
 .win-round {
-  background: radial-gradient(circle at 50% 45%, rgba(52, 227, 164, 0.22), rgba(15, 11, 31, 0.6) 70%);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  background: transparent;
   pointer-events: none;
 }
 
 .win-body {
+  min-width: 240px;
+  max-width: 340px;
   display: grid;
   justify-items: center;
   gap: 6px;
-  padding: 24px;
+  padding: 22px 26px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
   text-align: center;
-  animation: win-in 520ms var(--ease-celebrate);
-}
-
-.win-badge {
-  display: grid;
-  place-items: center;
-  width: 96px;
-  height: 96px;
-  margin-bottom: 6px;
-  border-radius: 50%;
-  background: var(--gold);
-  color: var(--on-accent);
-  font-size: 44px;
-  font-weight: 900;
-  box-shadow: 0 0 0 6px rgba(255, 216, 77, 0.25), 0 0 50px rgba(255, 216, 77, 0.6);
-  animation: badge-spin 900ms var(--ease-celebrate);
+  animation: win-in 200ms var(--ease-in);
 }
 
 .win-title {
-  font-size: 40px;
-  font-weight: 900;
-  line-height: 1.1;
-  background: linear-gradient(90deg, #ffd84d, #ff5ca8 55%, #a98bff);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-.win-round .win-title {
-  font-size: 30px;
-  background: linear-gradient(90deg, var(--know), #5cc8ff);
-  -webkit-background-clip: text;
-  background-clip: text;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  color: var(--text);
 }
 
 .win-line {
-  font-size: 18px;
-  font-weight: 800;
-  color: var(--xp);
+  font-size: 15px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.win-close {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 
 @keyframes win-in {
-  0% {
-    transform: scale(0.5);
+  from {
+    transform: translateY(6px);
     opacity: 0;
   }
-  60% {
-    transform: scale(1.08);
-    opacity: 1;
-  }
 }
 
-@keyframes badge-spin {
-  from {
-    transform: rotate(-200deg) scale(0.2);
-  }
+/* The top on the home screen (look A): "Today", the date and the menu. The season bar is a row of the screen, so the
+   thin bar of the top hides here. */
+#app.at-home .deck-progress {
+  visibility: hidden;
 }
 
-.confetti {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
+.top-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 
-.confetti i {
-  position: absolute;
-  top: -20px;
-  width: 8px;
-  height: 14px;
-  border-radius: 2px;
-  opacity: 0;
-  animation: confetti-fall 1200ms ease-in forwards;
+.top-date {
+  font-size: 14px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.confetti i.wide {
-  width: 12px;
-  height: 8px;
-}
-
-@keyframes confetti-fall {
-  0% {
-    opacity: 1;
-    transform: translate(0, 0) rotate(0);
-  }
-  100% {
-    opacity: 0.9;
-    transform: translate(var(--drift), 105vh) rotate(var(--turn));
-  }
-}
-
-/* The home screen (T2, T3) */
-
+/* The home screen (T15, look A): one big number leads, the rest are calm rows, Play at the bottom. */
 .screen.home {
-  gap: 10px;
-}
-
-.player {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  border: 1px solid var(--line);
-  border-radius: 20px;
-  background: linear-gradient(135deg, rgba(124, 77, 255, 0.22), rgba(29, 23, 54, 0.9));
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+  padding: 0;
   text-align: left;
 }
 
-.level-badge {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 16px;
-  background: var(--gold);
-  color: var(--on-accent);
-  font-size: 24px;
-  font-weight: 900;
-  box-shadow: 0 0 22px rgba(255, 216, 77, 0.35);
+/* 16 px plus the 10 px gap of the app frame: 26 px under the top, as on the mockup. */
+.today-lead {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 16px 0 12px;
 }
 
-.player-info {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 5px;
+.today-count {
+  font-size: 104px;
+  font-weight: 600;
+  line-height: 0.9;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
 }
 
-.player-title {
-  font-size: 18px;
-  font-weight: 800;
-  line-height: 1.1;
+.today-of {
+  font-size: 20px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.xp-track {
+.today-sub {
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* A thin bar: the fill is off-white; in the season row the lighter part over it is solid words. */
+.line-bar {
   position: relative;
-  height: 10px;
-  border-radius: 999px;
+  height: 4px;
+  border-radius: 2px;
   background: var(--line);
   overflow: hidden;
 }
 
-.xp-track i {
+.line-bar i {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: var(--gold);
+  background: var(--muted);
+  transform: scaleX(0);
   transform-origin: left;
-  transition: transform 700ms var(--ease-celebrate);
+  transition: transform 600ms var(--ease-celebrate);
 }
 
-.player-xp {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--xp);
-  font-variant-numeric: tabular-nums;
+.today .line-bar i,
+.line-bar i.solid {
+  background: var(--text);
 }
 
-.home-tiles {
-  width: 100%;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+.home-rows {
+  margin: 26px 0 0;
 }
 
-.tile {
+.home-rows > div {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  background: var(--surface);
-  text-align: left;
-}
-
-.tile-text {
-  display: grid;
-  line-height: 1.15;
-}
-
-.tile-text b {
-  font-size: 20px;
-  font-variant-numeric: tabular-nums;
-}
-
-.tile-text span {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.goal-ring {
-  flex: none;
-  width: 46px;
-  height: 46px;
-  transform: rotate(-90deg);
-}
-
-.goal-ring .ring-track,
-.goal-ring .ring-fill {
-  stroke-width: 6;
-}
-
-.goal-ring .ring-fill {
-  stroke: var(--know);
-}
-
-.goal-tile.done {
-  border-color: var(--know);
-  box-shadow: 0 0 18px rgba(52, 227, 164, 0.3);
-}
-
-.flame {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  fill: var(--line);
-}
-
-.streak-tile.on .flame {
-  fill: #ff8a3d;
-  filter: drop-shadow(0 0 8px rgba(255, 138, 61, 0.6));
-  transform-origin: 50% 90%;
-  animation: flicker 700ms ease-in-out infinite alternate;
-}
-
-/* T8: the level badge pops in when it appears and when the count-up reaches a new level. */
-.level-badge {
-  animation: badge-pop 520ms var(--ease-celebrate);
-}
-
-@keyframes badge-pop {
-  0% {
-    transform: scale(0.4) rotate(-12deg);
-  }
-  60% {
-    transform: scale(1.18) rotate(4deg);
-  }
-}
-
-/* While XP and words count up after a sitting, the numbers glow gold. */
-.home.counting .player-xp,
-.home.counting .goal-count {
-  color: var(--xp);
-  text-shadow: 0 0 12px rgba(255, 216, 77, 0.6);
-}
-
-.goal-card {
-  width: 100%;
-  display: grid;
-  gap: 6px;
-  padding: 10px 14px;
-  border: 1px solid var(--line);
-  border-radius: 20px;
-  background: var(--surface);
-  text-align: left;
-}
-
-/* "1,000 / 2,000 words" and the season badge do not fit in one row on a phone: the badge then goes to its own row,
-   and the numbers never break. */
-.goal-head {
-  display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 6px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+  font-size: 16px;
 }
 
-.goal-count {
-  font-size: clamp(20px, 6.6vw, 26px);
-  font-weight: 900;
+.home-rows > div:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.home-rows dt {
+  color: var(--muted);
+}
+
+.home-rows dd {
+  margin: 0;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
-.goal-label {
-  color: var(--muted);
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-/* T9: the season as a small gold badge at the right of the goal. */
-.season-tag {
-  margin-left: auto;
-  white-space: nowrap;
-  align-self: center;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--gold);
-  color: var(--on-accent);
-  font-size: 12px;
-  font-weight: 900;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.goal-track {
-  height: 12px;
-}
-
-.goal-line {
-  font-size: 13px;
+.home-rows dd small {
+  font-size: 14px;
+  font-weight: 400;
   color: var(--muted);
 }
 
+.home-rows .with-bar {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  row-gap: 10px;
+}
+
+.home-rows .with-bar .line-bar {
+  grid-column: 1 / -1;
+}
+
+/* T4: many cards tomorrow is a warning, so the number turns amber. */
+#tomorrow-line.heavy dd {
+  color: var(--almost);
+}
+
+/* "Last sitting": four numbers in a row, split by thin lines. */
 .session-end {
-  gap: 8px;
+  margin-top: 26px;
 }
 
-.end-title {
-  font-size: 22px;
-  font-weight: 900;
-  background: linear-gradient(90deg, #ffd84d, #ff5ca8);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+/* The small caps title sits in a line of body text, as in the design, so the numbers keep their distance. */
+.end-title span {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 
 .end-stats {
-  width: 100%;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(4, 1fr);
+  margin-top: 10px;
 }
 
 .end-stat {
   display: grid;
   gap: 2px;
-  padding: 8px 2px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
-  line-height: 1.1;
+  min-width: 0;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+
+.end-stat:first-child {
+  padding-left: 0;
+  border-left: 0;
 }
 
 .end-stat b {
-  font-size: 18px;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
 }
 
 .end-stat span {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
-/* T4: many cards tomorrow is a warning, so the line turns amber. */
-.tomorrow-line.heavy {
-  color: var(--almost);
-  font-weight: 600;
+.home-spacer {
+  flex: 1 0 16px;
 }
 
-.end-xp b {
-  color: var(--xp);
+.home-note {
+  margin-bottom: 12px;
+  font-size: 14px;
+  text-align: center;
 }
 
-.end-combo b {
-  color: var(--combo);
+.screen.home .banners {
+  margin-top: 10px;
 }
 
-.end-new b {
-  color: var(--know);
+/* After a sitting the last sitting comes in once, short and calm. */
+.screen.celebrating .session-end {
+  animation: fade var(--time-end) var(--ease-in) both;
 }
 
-.screen.celebrating .player,
-.screen.celebrating .home-tiles,
-.screen.celebrating .goal-card,
-.screen.celebrating .end-stat {
-  animation: block-enter var(--time-end) var(--ease-celebrate) both;
+/* Low screens (iPhone SE, 375x667): the home screen fits without scrolling. */
+@media (max-height: 700px) {
+  .today-lead {
+    margin: 12px 0 10px;
+  }
+  .today-count {
+    font-size: 80px;
+  }
+  .home-rows {
+    margin-top: 16px;
+  }
+  .home-rows > div {
+    padding: 10px 0;
+  }
+  .session-end {
+    margin-top: 16px;
+  }
 }
 
-.screen.celebrating .home-tiles {
-  animation-delay: 60ms;
-}
-
-.screen.celebrating .goal-card {
-  animation-delay: 120ms;
-}
-
-.screen.celebrating .end-stat:nth-child(2) {
-  animation-delay: 160ms;
-}
-
-.screen.celebrating .end-stat:nth-child(3) {
-  animation-delay: 220ms;
-}
-
-.screen.celebrating .end-stat:nth-child(4) {
-  animation-delay: 280ms;
-}
-
-.screen.celebrating .end-stat:nth-child(5) {
-  animation-delay: 340ms;
-}
-
-/* Reduced motion: colors, numbers and sounds stay, movement goes. Wins and floaters only fade. */
+/* Reduced motion: the win and the last sitting only fade, in 80 ms. */
 @media (prefers-reduced-motion: reduce) {
-  .confetti,
-  .burst,
-  .mega-burst,
-  .hud-xp-hit,
-  .button.play::after,
-  .round-track i.filled::after {
-    display: none;
-  }
-  .floater,
-  .floater.big,
-  .floater.fly {
-    animation: fade 900ms linear reverse forwards;
-  }
-  .stage.shake,
-  .hud-fire,
-  .hud-combo.x2,
-  .hud-combo.x3,
-  .hud-combo.x4,
-  .round-track i.filled,
-  .streak-tile.on .flame {
-    animation: none;
-  }
-  .hud-combo {
-    transform: none;
-  }
-  .level-badge,
-  .hud-xp .hud-xp-value {
-    animation-name: fade;
-    animation-duration: 80ms;
-    animation-delay: 0ms;
-  }
   .win,
   .win-body,
-  .win-badge,
-  .hud-combo-count,
-  .hud-xp-value {
+  .screen.celebrating .session-end {
     animation-name: fade;
     animation-duration: 80ms;
   }
-  .button.play {
-    animation: none;
+  .line-bar i {
+    transition-duration: 80ms;
   }
-  .screen.celebrating .player,
-  .screen.celebrating .home-tiles,
-  .screen.celebrating .goal-card,
-  .screen.celebrating .end-stat {
-    animation-name: fade;
-    animation-duration: 80ms;
-    animation-delay: 0ms;
-  }
+}
+
+/* T13: row errors of the Google Sheet in the menu. */
+#sheet-section .errors {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--dont-know);
 }
