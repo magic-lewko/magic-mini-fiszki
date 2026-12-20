@@ -1,10 +1,12 @@
 <script>
-  // Stats must be friendly (D): first short sentences and the heatmap, and the whole table of numbers only
-  // under "Details". No success percent. Level and XP are on the home screen.
+  // The Progress page (T18). Stats must be friendly (D): first short sentences and the heatmap, and the whole table of
+  // numbers only under "Details". No success percent. Under them the training of hard words.
   import * as study from '../study.js'
   import { WEEKDAYS, count, formatDate, heatmapCaption } from '../text.js'
-  import { daySummary, deckProgress, model } from '../app.svelte.js'
+  import { daySummary, deckProgress, hardCount, hardSession, model } from '../app.svelte.js'
   import Row from './Row.svelte'
+
+  const hard = $derived((void model.state, hardCount()))
 
   function forecastText(state, remaining) {
     if (!remaining) return 'All words from the deck are already introduced.'
@@ -58,10 +60,9 @@
   <div class="stat-row"><Row {name} value={`${known} / ${total}`} /><div class="mini-track"><i style="transform: scaleX({total ? known / total : 0})"></i></div></div>
 {/snippet}
 
-<div class="section">
-  <h3>Stats</h3>
+<div class="stats-page" id="stats-section">
   <div class="sentences">{#each view.sentences as s}<p>{s}</p>{/each}</div>
-  <h3 style="margin-top: 16px">Last 30 days</h3>
+  <div class="cap">Last 30 days</div>
   <!-- Heatmap of the last 30 days: columns are weekdays, numbers underneath, so the grid says something
        even when the history has just started. -->
   <div class="heatmap-block">
@@ -83,9 +84,10 @@
     <Row name="Streak" value={view.streak} />
     <Row name="Study days in the last 30" value={view.studyDays} />
     <Row name="Collision index" value={view.index} />
-    {#if view.stats.decks.length > 0}<h3 style="margin-top: 16px">Decks</h3>{/if}
+    {#if view.stats.decks.length > 0}<div class="cap">Decks</div>{/if}
     {#each view.stats.decks as d}{@render statRow(d.name, d.known, d.total)}{/each}
-    {#if view.stats.levels.length > 0}<h3 style="margin-top: 16px">Levels</h3>{/if}
+    {#if view.stats.levels.length > 0}<div class="cap">Levels</div>{/if}
     {#each view.stats.levels as l}{@render statRow(l.name, l.known, l.total)}{/each}
   </details>
+  <button class="button" id="hard-words" type="button" disabled={hard === 0} onclick={hardSession}>{hard ? `Hard words (${hard})` : 'No hard words'}</button>
 </div>

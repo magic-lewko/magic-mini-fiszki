@@ -7,8 +7,32 @@ import * as study from './study.js'
 import * as storage from './storage.js'
 import * as database from './database.js'
 import { buildCollisions, indexKey } from './collisions.js'
-import { addDeck, merge, parsePasted } from './words.js'
-import { SHEET_DECK, csvUrl, mergeSheet, sheetAddress, sheetLink, wordsFromSheet } from './sheet.js'
+import { addDeck, merge, normalizeWord, parsePasted } from './words.js'
+import {
+  MAX_HIDE_WITHOUT_ASKING,
+  SHEET_DECK,
+  addOp,
+  afterAnswer,
+  changeOps,
+  connectLink,
+  enqueue,
+  inSheet,
+  isStandalone,
+  mergeSheet,
+  nextBatch,
+  isSheetAddress,
+  parseConnectLink,
+  photoBody,
+  readAnswer,
+  removeOp,
+  restoreOps,
+  scriptUrl,
+  syncBody,
+  syncErrorText,
+  uploadOps,
+  waitingIds,
+  wordsFromRows,
+} from './sheet.js'
 import { vibrate } from './haptics.js'
 import { speak } from './speech.js'
 import { comboPitch, playSound } from './sounds.js'
@@ -36,16 +60,28 @@ import {
 } from './text.js'
 import { flash, reducedMotion, setMessage, toast, ui } from './ui.svelte.js'
 
-// T13: the app reads the Google Sheet when it opens and when it comes back to the screen. The gap only stops the
-// start and the return to the screen from reading it twice; a word added in Claude a moment ago still comes.
+// T16: the sheet is read when the app opens, when it comes back to the screen, when the internet is back and every
+// two minutes. The gap only stops two of them from reading twice in a row; a change on the phone goes after a moment.
 const SHEET_SYNC_GAP_MS = 5000
-const SHEET_TIMEOUT_MS = 15000
-const SHEET_NOT_SHARED =
-  'Could not read the sheet. In Google Sheets tap Share, set "Anyone with the link" to Viewer, and check the link.'
-// A private sheet sends the browser to the Google login, which the browser blocks: that looks like a network error.
-const SHEET_NOT_READ =
-  'Could not read the sheet. Check the internet. If it works, in Google Sheets tap Share and set "Anyone with the link" to Viewer.'
-const SHEET_OFFLINE = 'No internet. The words from the last sync stay in the app.'
+const SHEET_EVERY_MS = 120000
+const SHEET_SOON_MS = 800
+const SHEET_RETRY_MS = [5000, 15000, 60000]
+// Apps Script needs a few seconds to start, and a big first upload more.
+const SHEET_TIMEOUT_MS = 30000
+const SHEET_MAX_PARTS = 20
+// T18: the deck of words added one by one in "Add word" when no sheet is connected.
+const MY_WORDS_DECK = 'My words'
+// T17: photos on the phone are small JPEGs, and one sync downloads at most this many new ones.
+const PHOTO_SIZE = 800
+const PHOTO_QUALITY = 0.8
+const MAX_PHOTO_FETCHES = 20
+const PHOTO_ERRORS = {
+  'no-photo': 'the image cell is empty',
+  'not-allowed': 'put the photo in the Drive folder "Fiszki zdjęcia" or use a web link (https)',
+  'too-big': 'the photo is bigger than 5 MB',
+  'not-image': 'the link is not a picture',
+  'fetch-failed': 'the site did not give the picture',
+}
 
 let state = storage.defaultState()
 let words = []
@@ -97,6 +133,15 @@ let sittingStart = null
 let homeTimer = 0
 let sheetSyncing = false
 let lastSheetSync = 0
+let sheetQueue = []
+let queueLoaded = false
+let sheetTimer = 0
+let sheetRetry = 0
+let sheetAgain = false
+let photoSet = new Set()
+let photosBusy = false
+// Photo links that failed in this run of the app: id -> { link, text }.
+const photoFailed = new Map()
 
 // Domain data for components (menu, banners). Reading through a getter tracks ui.version, so the view
 // is counted again after every save.
@@ -493,6 +538,7 @@ function showCard() {
   }
   cardsWithTip += 1
   showScreen('card', cardData)
+  showPhoto(key, id)
   refreshHud()
   // After an undone grade the card comes back revealed at once, without vibration and without speaking again.
   if (revealAtOnce) {
@@ -1039,10 +1085,11 @@ export async function removeDeck(name) {
   const preview = study.withoutDeck({ words, cards: state.karty, skipped: state.pominiete }, name)
   const wordCount = count(preview.removedWords, 'word', 'words')
   const cardCount = count(preview.removedCards, 'progress card', 'progress cards')
-  // With the sheet still connected its rows would come back at the next sync, also the words from the trash,
-  // so removing the sheet deck disconnects the sheet too.
-  const sheetToo = name === SHEET_DECK && !!state.ustawienia.arkusz
-  const question = `Remove the deck "${name}"? You will lose ${wordCount} and ${cardCount}.${sheetToo ? ' The Google Sheet will be disconnected too.' : ''}`
+  // T16: with the sheet connected its rows would bring the words back at the next sync, so they leave the sheet too,
+  // also the rows still waiting to be added.
+  const rows = sheetConnected() ? words.filter((w) => study.deckOfWord(w) === name && inSheet(w)).map((w) => removeOp(w.id)) : []
+  const sheetToo = rows.length ? ` Its words will be removed from the Google Sheet too.` : ''
+  const question = `Remove the deck "${name}"? You will lose ${wordCount} and ${cardCount}.${sheetToo}`
   if (!confirm(question)) return
   if (!lockLibrary()) return
   try {
@@ -1065,8 +1112,8 @@ export async function removeDeck(name) {
     savingWords = false
   }
   state.ustawienia = { ...state.ustawienia, wylaczoneTalie: disabledDecks().filter((n) => n !== name) }
-  if (sheetToo) state.ustawienia = { ...state.ustawienia, arkusz: '', arkuszSynchro: null }
   saveState()
+  queueChanges(rows)
   refreshBar()
   refreshMenu()
   toast(`Deck "${name}" removed.`)
@@ -1134,82 +1181,217 @@ export async function reloadWords() {
   toast(`Loaded ${count(parsed.words.length, 'word', 'words')}. Remove the ones you know in Menu > Words.`, 'important')
 }
 
-// T13: words from a Google Sheet. Claude (with the "fiszki" skill) or the user adds rows, and the app reads the sheet
-// as CSV through its link. Reading never removes a word and never touches progress (sheet.js: mergeSheet).
+// T16: the Google Sheet "Fiszki" is the database of the user's own words (sheet.js). The app sends its changes (a
+// queue in IndexedDB, so they wait offline) and takes all rows in the same answer. Nothing here touches progress:
+// a word that leaves keeps its cards, and they are back when its row is back.
 
+const currentLink = () => {
+  const link = parseConnectLink(state.ustawienia.arkuszLink)
+  return link && !link.old ? link : null
+}
+export const sheetConnected = () => !!currentLink()
+// The sheet word list mark: a word the sheet has (or will have after the queue goes).
+export { inSheet }
+
+async function ensureQueue() {
+  if (queueLoaded) return
+  sheetQueue = await database.loadQueue()
+  queueLoaded = true
+  ui.sheetWaiting = sheetQueue.length
+}
+
+async function saveQueue() {
+  ui.sheetWaiting = sheetQueue.length
+  try {
+    await database.saveQueue(sheetQueue)
+  } catch (error) {
+    toast(`Could not keep the changes for the sheet: ${errorText(error)}`, 'error')
+  }
+}
+
+// A change made on the phone goes to the queue and to the sheet a moment later, so a few quick changes go together.
+async function queueChanges(ops) {
+  if (!ops.length || !sheetConnected()) return
+  await ensureQueue()
+  sheetQueue = enqueue(sheetQueue, ops)
+  await saveQueue()
+  syncSoon()
+}
+
+function syncSoon(delay = SHEET_SOON_MS) {
+  clearTimeout(sheetTimer)
+  sheetTimer = setTimeout(() => syncSheet({ soon: true }), delay)
+}
+
+// After a failed send the queue tries again by itself, a bit later each time.
+function retryLater() {
+  const delay = SHEET_RETRY_MS[Math.min(sheetRetry, SHEET_RETRY_MS.length - 1)]
+  sheetRetry += 1
+  syncSoon(delay)
+}
+
+async function callScript(link, body) {
+  let response
+  try {
+    response = await fetch(scriptUrl(link.script), {
+      method: 'POST',
+      // text/plain is a "simple" request: no preflight, which the script cannot answer.
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body,
+      cache: 'no-store',
+      signal: AbortSignal.timeout?.(SHEET_TIMEOUT_MS),
+    })
+  } catch {
+    return { ok: false, error: navigator.onLine ? 'network' : 'offline' }
+  }
+  if (!response.ok) return { ok: false, error: [401, 403, 404].includes(response.status) ? 'not-ready' : 'network' }
+  try {
+    return readAnswer(await response.text())
+  } catch {
+    return { ok: false, error: 'network' }
+  }
+}
+
+// The link from the sheet menu. A link to the sheet itself is the T13 way, which no longer works.
 export async function connectSheet() {
-  const address = sheetAddress(ui.sheetLink)
-  if (!address) {
-    ui.sheetError = 'This is not a Google Sheets link. Copy it from the address bar of the sheet or from Share.'
+  const link = parseConnectLink(ui.sheetLink)
+  if (!link || link.old) {
+    ui.sheetError = link?.old
+      ? 'This is a link to the sheet itself. In the sheet open the menu Fiszki > Połącz z telefonem and copy the link from there.'
+      : 'This is not the link from the sheet. In the sheet open the menu Fiszki > Połącz z telefonem and copy the link from there.'
     return
   }
+  // A new link of the same sheet ("Nowy link" in the sheet menu): only the key changes. The marks and the changes
+  // waiting for the sheet stay, and nothing is sent again, so rows deleted in the sheet do not come back.
+  if (currentLink()?.script === link.script) {
+    ui.sheetError = ''
+    ui.sheetNewLink = false
+    ui.sheetLink = ''
+    state.ustawienia = { ...state.ustawienia, arkuszLink: connectLink(link) }
+    saveState()
+    refreshMenu()
+    await syncSheet({ byHand: true })
+    return
+  }
+  if (!lockLibrary()) return
+  try {
+    if (!(await ensureLibrary())) {
+      ui.sheetError = 'The saved deck did not load. Close and open the app.'
+      return
+    }
+    // Another sheet may have other rows, so no word counts as "in the sheet" until this sheet answers. Until then no
+    // word can disappear, and the first answer never hides anything.
+    if (words.some((w) => w.wArkuszu)) {
+      const library = { words: words.map(({ wArkuszu, ...w }) => w), decks }
+      try {
+        await database.saveLibrary(library)
+      } catch (error) {
+        ui.sheetError = `Could not save the words on the phone: ${errorText(error)}`
+        return
+      }
+      setLibrary(library)
+    }
+  } finally {
+    savingWords = false
+  }
   ui.sheetError = ''
+  ui.sheetNewLink = false
+  ui.sheetRowErrors = []
   ui.sheetLink = ''
-  changeSetting('arkusz', sheetLink(address))
-  await syncSheet(true)
+  state.ustawienia = { ...state.ustawienia, arkuszLink: connectLink(link), arkuszAdres: '', arkusz: '', arkuszSynchro: null }
+  saveState()
+  refreshMenu()
+  // Your own words (every deck except the built-in one) go to the sheet once. A word the sheet has stays as it is there.
+  await ensureQueue()
+  sheetQueue = enqueue(sheetQueue, uploadOps(words, state.pominiete))
+  await saveQueue()
+  await syncSheet({ byHand: true, first: true })
 }
 
 export function disconnectSheet() {
-  if (!confirm('Disconnect the Google Sheet? The words it added stay in the app.')) return
-  state.ustawienia = { ...state.ustawienia, arkusz: '', arkuszSynchro: null }
+  if (!confirm('Disconnect the Google Sheet? The words stay in the app, and changes stop going to the sheet.')) return
+  clearTimeout(sheetTimer)
+  state.ustawienia = { ...state.ustawienia, arkuszLink: '', arkuszAdres: '', arkuszSynchro: null }
+  sheetQueue = []
+  saveQueue()
   ui.sheetError = ''
+  ui.sheetNewLink = false
   ui.sheetRowErrors = []
   saveState()
   refreshMenu()
 }
 
-// `byHand`: the "Sync now" button. Without it (start, back to the screen) the sync is quiet when there is no internet,
-// and waits SHEET_SYNC_GAP_MS between reads.
-export async function syncSheet(byHand = false) {
-  const address = sheetAddress(state.ustawienia.arkusz)
-  if (!address || sheetSyncing) return
-  if (!byHand && (savingWords || !navigator.onLine || Date.now() - lastSheetSync < SHEET_SYNC_GAP_MS)) return
+// `byHand`: "Sync now" and connecting; they show every error. Other syncs (start, back to the screen, every two
+// minutes) stay quiet when the network is gone for a moment, and read at most once per SHEET_SYNC_GAP_MS. `soon`: a
+// change on the phone, which goes at once. `first`: the first answer after connecting, which hides nothing.
+export async function syncSheet({ byHand = false, first = false, soon = false } = {}) {
+  const link = currentLink()
+  if (!link) return
+  if (sheetSyncing) {
+    sheetAgain = true
+    return
+  }
+  await ensureQueue()
+  if (!byHand && !first && !soon && Date.now() - lastSheetSync < SHEET_SYNC_GAP_MS) return
+  if (!byHand && !navigator.onLine) return
   sheetSyncing = true
   ui.sheetBusy = true
   lastSheetSync = Date.now()
   let locked = false
+  let putBack = []
   try {
-    let text = ''
-    let failure = ''
-    try {
-      const response = await fetch(csvUrl(address), { cache: 'no-store', signal: AbortSignal.timeout?.(SHEET_TIMEOUT_MS) })
-      // A sheet that is not shared answers with a login page or an error, never with CSV.
-      if (!response.ok || !(response.headers.get('content-type') || '').includes('text/csv')) failure = 'not shared'
-      else text = await response.text()
-    } catch {
-      failure = navigator.onLine ? 'network' : 'offline'
+    // The queue goes in parts. The answer to the last part has the sheet after all of them.
+    const opErrors = []
+    let answer
+    for (let part = 0; part < SHEET_MAX_PARTS; part++) {
+      const batch = nextBatch(sheetQueue)
+      answer = await callScript(link, syncBody(link, batch))
+      if (!answer.ok) break
+      const after = afterAnswer(sheetQueue, batch, answer.data.results)
+      sheetQueue = after.queue
+      opErrors.push(...after.errors)
+      for (const { id, link: photoLink } of after.links) await photoSent(id, photoLink)
+      if (batch.length) await saveQueue()
+      if (!sheetQueue.length) break
     }
-    if (failure === 'offline') {
-      if (byHand) ui.sheetError = SHEET_OFFLINE
-      return
+    if (!answer.ok || sheetQueue.length) {
+      const quiet = !byHand && ['network', 'offline', 'busy'].includes(answer.error)
+      if (!answer.ok && !quiet) ui.sheetError = syncErrorText(answer.error, answer.message)
+      // "Nowy link" in the sheet: the page shows the field for the new link, without disconnecting.
+      if (answer.error === 'bad-key') ui.sheetNewLink = true
+      if (sheetQueue.length) retryLater()
+      if (!answer.ok) return
     }
-    // After a good sync a network error is most likely a short break (iOS right after coming back), so an automatic
-    // sync stays quiet then and the words of the last sync stay.
-    if (failure === 'network' && !byHand && state.ustawienia.arkuszSynchro) return
-    if (failure) {
-      ui.sheetError = failure === 'network' ? SHEET_NOT_READ : SHEET_NOT_SHARED
-      return
-    }
-    const r = wordsFromSheet(text)
-    ui.sheetRowErrors = r.errors.slice(0, MAX_ERRORS_IN_PREVIEW).map((e) => `Row ${e.nr}: ${e.error}`)
-    if (r.generalError) {
-      ui.sheetError = r.generalError
-      return
-    }
+    sheetRetry = 0
+    ui.sheetNewLink = false
+    const r = wordsFromRows(answer.data.rows)
+    ui.sheetRowErrors = [...opErrors, ...r.errors.map((e) => `Row ${e.nr}: ${e.error}`)].slice(0, MAX_ERRORS_IN_PREVIEW)
     // The merge is counted on the library of this moment, under the lock, so a save that runs at the same time
-    // (adding words, a backup) is never overwritten.
+    // (adding words, a backup) is never overwritten. A sync that meets the lock runs again a moment later.
     if (savingWords) {
-      if (byHand) toast('Words are being saved. Try again in a moment.', 'important')
+      sheetAgain = true
       return
     }
     savingWords = true
     locked = true
     if (!(await ensureLibrary())) {
-      ui.sheetError = 'The saved deck did not load, so adding could overwrite it. Close and open the app.'
+      ui.sheetError = 'The saved deck did not load, so the sheet could overwrite it. Close and open the app.'
       return
     }
-    const m = mergeSheet(words, r.words)
-    if (m.added || m.updated || m.unlocked) {
+    const options = { protect: new Set([...waitingIds(sheetQueue), ...r.keep]), hide: !first, skipped: state.pominiete }
+    let m = mergeSheet(words, r.words, options)
+    if (m.missing.length > MAX_HIDE_WITHOUT_ASKING && !first) {
+      const names = m.missing.slice(0, 5).map((w) => w.w).join(', ')
+      const sure = confirm(
+        `The Google Sheet no longer has ${m.missing.length} of your words (${names}…). Remove them from the app too? ` +
+          'Their progress stays and comes back if the rows come back. Cancel puts them back into the sheet.',
+      )
+      if (!sure) {
+        m = mergeSheet(words, r.words, { ...options, hide: false })
+        putBack = restoreOps(m.missing)
+      }
+    }
+    if (m.changed) {
       const needsDeck = m.added && !decks.some((d) => d.nazwa === SHEET_DECK)
       const library = { words: m.words, decks: needsDeck ? addDeck(decks, { name: SHEET_DECK, source: 'Google Sheet' }) : decks }
       try {
@@ -1221,18 +1403,216 @@ export async function syncSheet(byHand = false) {
       setLibrary(library)
     }
     ui.sheetError = ''
-    state.ustawienia = { ...state.ustawienia, arkuszSynchro: { czas: new Date().toISOString(), nowe: m.added } }
+    const address = isSheetAddress(answer.data.sheet) ? answer.data.sheet.trim() : state.ustawienia.arkuszAdres
+    state.ustawienia = { ...state.ustawienia, arkuszAdres: address, arkuszSynchro: { czas: new Date().toISOString(), nowe: m.added } }
     saveState()
     refreshBar()
-    if (m.added) toast(`${count(m.added, 'new word', 'new words')} from Google Sheet`)
-    else if (byHand) toast(m.updated || m.unlocked ? `Updated ${count(m.updated + m.unlocked, 'word', 'words')} from Google Sheet` : 'No new words in the sheet.')
+    refreshMenu()
+    const news = [m.added && `${count(m.added, 'new word', 'new words')} from Google Sheet`, m.hidden && `${count(m.hidden, 'word', 'words')} removed with the sheet rows`].filter(Boolean)
+    if (news.length) toast(news.join('. '))
+    else if (byHand) toast(m.updated || m.unlocked ? `Updated ${count(m.updated + m.unlocked, 'word', 'words')} from Google Sheet` : 'The app has every word of the sheet.')
     if (ui.screen === 'no-words' && words.length) showHome()
     else refreshHome()
+    afterFirstRender(fetchPhotos)
   } finally {
     if (locked) savingWords = false
     sheetSyncing = false
     ui.sheetBusy = false
+    if (putBack.length) queueChanges(putBack)
+    else if (sheetAgain) {
+      sheetAgain = false
+      syncSoon()
+    }
   }
+}
+
+// The link from the sheet opened as an address (#/connect?...). On the iPhone a tapped link opens Safari, which keeps
+// its own data, so only the app from the Home Screen connects; Safari says where to paste the link.
+function takeConnectLink() {
+  if (!location.hash.startsWith('#/connect')) return
+  const pasted = location.href
+  history.replaceState(null, '', location.pathname + location.search)
+  const link = parseConnectLink(pasted)
+  if (!link || link.old) return
+  ui.sheetLink = pasted
+  if (isStandalone(navigator, window.matchMedia?.bind(window))) {
+    connectSheet()
+    return
+  }
+  ui.connectHere = true
+}
+
+export async function copyConnectLink() {
+  try {
+    await navigator.clipboard.writeText(ui.sheetLink)
+    toast('Link copied. Open the app from the Home Screen and paste it in Menu > Google Sheet.', 'important')
+  } catch (error) {
+    toast(`Clipboard not available (${errorText(error)}). Copy the link from the address bar.`, 'error')
+  }
+}
+
+export function connectHereAnyway() {
+  ui.connectHere = false
+  connectSheet()
+}
+
+export function closeConnectHere() {
+  ui.connectHere = false
+  ui.sheetLink = ''
+}
+
+// T17: photos of cards. A photo lives in IndexedDB (database.js) as a small JPEG, one record per word, so it works
+// offline and an app update keeps it. It comes from the image column of the sheet (through the script, which also
+// fetches photos from other sites) or from the phone ("Add photo", which sends it to the sheet).
+
+// The ids of words that have a photo on the phone, so a card without a photo does not read the database.
+async function loadPhotoSet() {
+  photoSet = new Set(await database.photoIds())
+}
+
+// A picture as a JPEG data URL, the longer side at most PHOTO_SIZE px: a photo from the camera has a few MB.
+async function smallPhoto(blob) {
+  const bitmap = await createImageBitmap(blob)
+  const scale = Math.min(1, PHOTO_SIZE / Math.max(bitmap.width, bitmap.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close?.()
+  return canvas.toDataURL('image/jpeg', PHOTO_QUALITY)
+}
+
+async function keepPhoto(id, record) {
+  await database.savePhoto(id, record)
+  photoSet.add(id)
+}
+
+async function dropPhoto(id) {
+  await database.removePhoto(id)
+  photoSet.delete(id)
+}
+
+export async function addPhoto(word, file) {
+  let dane
+  try {
+    dane = await smallPhoto(file)
+  } catch (error) {
+    toast(`Could not read the photo: ${errorText(error)}`, 'error')
+    return
+  }
+  try {
+    await keepPhoto(word.id, { link: '', dane })
+  } catch (error) {
+    toast(`Could not save the photo on the phone: ${errorText(error)}`, 'error')
+    return
+  }
+  ui.wordHasPhoto = true
+  // The photo goes to the sheet with its row. A built-in word the sheet does not have keeps the photo on the phone.
+  if (inSheet(word)) {
+    const ops = word.wArkuszu ? [] : [addOp(word)]
+    queueChanges([...ops, { op: 'photo', id: word.id, type: 'image/jpeg', data: dane.slice(dane.indexOf(',') + 1) }])
+  }
+  touch()
+  toast(`Photo added to "${word.w}".`)
+}
+
+export async function removeWordPhoto(word) {
+  if (!confirm(`Remove the photo of "${word.w}"? In Google Drive the file stays.`)) return
+  // The panel keeps the word from the moment it opened. A photo sent since then has its link only in the library and
+  // in the photo record, so the cell is cleared with that link.
+  const current = byId.get(word.id) || word
+  let record = null
+  try {
+    record = await database.loadPhoto(word.id)
+    await dropPhoto(word.id)
+  } catch (error) {
+    toast(`Could not remove the photo: ${errorText(error)}`, 'error')
+    return
+  }
+  ui.wordHasPhoto = false
+  // A photo still waiting to be sent does not go either.
+  await ensureQueue()
+  sheetQueue = sheetQueue.filter((o) => !(o.op === 'photo' && o.id === word.id))
+  const link = current.zdjecie || record?.link || ''
+  if (link && inSheet(current)) queueChanges([{ op: 'image', id: word.id, from: link, to: '' }])
+  else saveQueue()
+  touch()
+  toast(`Photo of "${word.w}" removed.`)
+}
+
+// The script saved a photo from the phone: its link is in the sheet now, so the photo is not downloaded again. A photo
+// removed while it was being sent leaves the sheet too.
+async function photoSent(id, link) {
+  const record = await database.loadPhoto(id).catch(() => null)
+  if (!record) queueChanges([{ op: 'image', id, from: link, to: '' }])
+  else if (!record.link) await keepPhoto(id, { ...record, link }).catch(() => {})
+}
+
+function photoError(word, text) {
+  const line = `Photo of "${word.w}": ${text}`
+  if (!ui.sheetRowErrors.includes(line)) ui.sheetRowErrors = [...ui.sheetRowErrors, line].slice(0, MAX_ERRORS_IN_PREVIEW)
+}
+
+function base64Blob(data, type) {
+  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
+  return new Blob([bytes], { type })
+}
+
+// After a sync: photos named in the sheet and not on the phone come through the script, and photos cleared in the
+// sheet leave the phone. A photo still waiting to be sent is never replaced.
+async function fetchPhotos() {
+  const link = currentLink()
+  if (!link || photosBusy) return
+  photosBusy = true
+  try {
+    const waiting = new Set(sheetQueue.filter((o) => o.op === 'photo' || o.op === 'image').map((o) => o.id))
+    let fetched = 0
+    for (const w of words) {
+      if (waiting.has(w.id)) continue
+      if (!w.zdjecie) {
+        if (!photoSet.has(w.id)) continue
+        const record = await database.loadPhoto(w.id)
+        if (record?.link) await dropPhoto(w.id).catch(() => {})
+        continue
+      }
+      const record = photoSet.has(w.id) ? await database.loadPhoto(w.id) : null
+      if (record?.link === w.zdjecie) continue
+      // A link that failed is not asked for again until the app opens again or the link changes, so broken links
+      // never take the place of the next photos.
+      const failed = photoFailed.get(w.id)
+      if (failed?.link === w.zdjecie) {
+        photoError(w, failed.text)
+        continue
+      }
+      if (fetched >= MAX_PHOTO_FETCHES) continue
+      fetched += 1
+      const answer = await callScript(link, photoBody(link, w.id))
+      if (!answer.ok) {
+        if (['network', 'offline', 'bad-key', 'not-ready'].includes(answer.error)) break
+        photoFailed.set(w.id, { link: w.zdjecie, text: PHOTO_ERRORS[answer.error] || answer.error })
+        photoError(w, photoFailed.get(w.id).text)
+        continue
+      }
+      try {
+        const dane = await smallPhoto(base64Blob(answer.data.data, answer.data.type))
+        await keepPhoto(w.id, { link: w.zdjecie, dane })
+        photoFailed.delete(w.id)
+      } catch (error) {
+        photoFailed.set(w.id, { link: w.zdjecie, text: errorText(error) })
+        photoError(w, photoFailed.get(w.id).text)
+      }
+    }
+  } finally {
+    photosBusy = false
+  }
+}
+
+// The photo of the card on the screen, a moment after the card: the card never waits for the database.
+function showPhoto(key, id) {
+  if (!photoSet.has(id)) return
+  database.loadPhoto(id).then((p) => {
+    if (p && ui.screen === 'card' && session && study.currentCard(session) === key) ui.card.photo = p.dane
+  })
 }
 
 // The word list: actions on a single word.
@@ -1287,13 +1667,15 @@ export function reportError(word) {
   toast(`Reported "${word.w}".`)
 }
 
-// "Skip" from the word list: the word leaves study, its cards stay untouched.
+// "Remove" from the word list: the word leaves study, its cards stay untouched. T16: its row leaves the Google Sheet
+// too. The word stays in "Removed" without its row, so "Restore" can bring both back.
 export function skipFromList(word) {
   if (study.isSkipped(state.pominiete, word.id)) return
   const first = !Object.keys(state.pominiete).length
   const seasonBefore = deckProgress().season
   state.pominiete = { ...state.pominiete, [word.id]: study.localDate() }
   saveState()
+  if (inSheet(word)) queueChanges([removeOp(word.id)])
   const wins = [seasonWin(seasonBefore, refreshBar())].filter(Boolean)
   refreshMenu()
   toast(first ? SKIP_TIP : `"${word.w}" removed.`, first ? 'important' : '')
@@ -1307,6 +1689,10 @@ export function restoreWord(word) {
   delete rest[word.id]
   state.pominiete = rest
   saveState()
+  // T16: a word of the sheet goes back to it (an own word, or a built-in word asked for in the sheet). A row that is
+  // still there stays as it is.
+  const current = byId.get(word.id) || word
+  if (inSheet(current)) queueChanges([addOp(current)])
   refreshBar()
   refreshMenu()
   toast(`"${word.w}" is back in study.`)
@@ -1342,6 +1728,8 @@ export function closeGuide() {
 
 export function openMenu() {
   ui.reportsText = ''
+  ui.menuPage = ''
+  ui.wordActions = null
   ui.menu = true
   touch()
   checkOffline()
@@ -1349,6 +1737,81 @@ export function openMenu() {
 
 export function closeMenu() {
   ui.menu = false
+  ui.menuPage = ''
+  ui.wordActions = null
+}
+
+// T18: the menu is one short page, and every part has its own page under it ("‹ Menu" goes back).
+export function openMenuPage(page) {
+  ui.reportsText = ''
+  ui.wordActions = null
+  ui.newWordError = ''
+  ui.menuPage = page
+  touch()
+  if (page === 'offline') checkOffline()
+}
+
+export function backToMenu() {
+  ui.wordActions = null
+  ui.menuPage = ''
+  touch()
+}
+
+// The actions of one word in the word list, in a panel at the bottom instead of four buttons on every row.
+export function showWordActions(word) {
+  ui.wordActions = word
+  ui.wordHasPhoto = photoSet.has(word.id)
+}
+
+export function closeWordActions() {
+  ui.wordActions = null
+}
+
+// "Add word": one word from three fields. A word you have already gets no copy. A built-in word gets the mark of
+// a word you asked for, so it comes into study at once (like a sheet row, T13). The word goes to the Google Sheet too.
+export async function addOneWord() {
+  const deck = sheetConnected() ? SHEET_DECK : MY_WORDS_DECK
+  const { word, error } = normalizeWord({ w: ui.newWordEn, pl: ui.newWordPl, zdanie: ui.newWordSentence }, deck)
+  if (error) {
+    ui.newWordError = !ui.newWordEn.trim() ? 'Write the English word.' : !ui.newWordPl.trim() ? 'Write the Polish translation.' : `This word cannot be saved: ${error}.`
+    return
+  }
+  if (!lockLibrary()) return
+  let added = false
+  try {
+    if (!(await ensureLibrary())) {
+      ui.newWordError = 'The saved deck did not load, so adding could overwrite it. Close and open the app.'
+      return
+    }
+    const old = byId.get(word.id)
+    if (old && (study.deckOfWord(old) !== study.BUILT_IN_DECK || old.zArkusza)) {
+      ui.newWordError = `"${old.w}" is already in your words (${study.deckOfWord(old)}).`
+      return
+    }
+    const next = old ? words.map((w) => (w.id === old.id ? { ...w, zArkusza: true } : w)) : [...words, word]
+    const library = { words: next, decks: old || decks.some((d) => d.nazwa === deck) ? decks : addDeck(decks, { name: deck, source: '' }) }
+    try {
+      await database.saveLibrary(library)
+    } catch (error) {
+      ui.newWordError = `Could not save the word on the phone: ${errorText(error)}`
+      return
+    }
+    setLibrary(library)
+    added = true
+  } finally {
+    savingWords = false
+  }
+  if (!added) return
+  queueChanges([addOp(word)])
+  ui.newWordEn = ''
+  ui.newWordPl = ''
+  ui.newWordSentence = ''
+  ui.newWordError = ''
+  saveState()
+  refreshBar()
+  refreshMenu()
+  toast(`Added "${word.w}".`)
+  if (ui.screen === 'no-words') showHome()
 }
 
 // Offline and updates
@@ -1638,7 +2101,10 @@ export async function addWords() {
       showError(`Could not save the words on the phone: ${errorText(error)}`)
       return
     }
+    const before = byId
     setLibrary(library)
+    // T16: new and changed words go to the Google Sheet too.
+    queueChanges(changeOps(before, m.words))
     closeAddWords()
     toast(`Added: ${m.added} new, ${m.updated} updated.`)
     if (ui.screen === 'no-words' || ui.screen === 'home') showHome()
@@ -1710,6 +2176,10 @@ export function onVisibilityChange() {
   syncSheet()
 }
 
+export function onOnline() {
+  syncSheet()
+}
+
 // A one-time migration: cards graded in bulk ("Already know" after 8 days) would come back on one day in a big wave,
 // so at the first start after the update their due dates get a stronger spread.
 function spreadOldDueDates() {
@@ -1739,8 +2209,13 @@ async function run() {
   // new words that collide with freshly introduced ones. After the first count it lives in IndexedDB.
   await prepareCollisions().catch(() => {})
   document.documentElement.dataset.ready = '1'
-  // T13: new words from the Google Sheet come in the background, so the first card does not wait for the network.
+  // T16: the sheet syncs in the background, so the first card does not wait for the network.
+  await loadPhotoSet().catch(() => {})
+  takeConnectLink()
   afterFirstRender(() => syncSheet())
+  setInterval(() => {
+    if (document.visibilityState === 'visible') syncSheet()
+  }, SHEET_EVERY_MS)
   // The app opens at once on a card (E). The home screen shows only when there is nothing to review.
   if (words.length) {
     startSession()

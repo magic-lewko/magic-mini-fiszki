@@ -554,33 +554,6 @@ p {
   color: var(--muted);
 }
 
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-}
-
-.chip {
-  padding: 3px 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.chip.level {
-  color: var(--text);
-  font-weight: 700;
-}
-
-.chip.new {
-  border-color: var(--almost);
-  color: var(--almost);
-  font-weight: 700;
-}
-
 .speaker {
   position: relative;
   z-index: 2;
@@ -766,6 +739,19 @@ p {
   pointer-events: auto;
 }
 
+/* T17: the photo of the word over the answer. It is in the hidden answer from the start, so revealing does not move
+   the word; its height is capped, so the sentences still fit on a small phone. */
+.card-photo {
+  display: block;
+  width: auto;
+  max-width: min(100%, 280px);
+  max-height: 22vh;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  -webkit-user-drag: none;
+}
+
 .tip {
   position: absolute;
   bottom: 16px;
@@ -838,12 +824,6 @@ p {
 
 .swipe-marker.discard {
   color: var(--muted);
-}
-
-/* Level and part of speech chips stand on the back of the card, in smaller print (B). */
-.chips.mini .chip {
-  padding: 2px 8px;
-  font-size: 11px;
 }
 
 /* An invisible iOS switch over the whole element that is tapped (haptics). */
@@ -1345,15 +1325,11 @@ a.button {
   padding: 4px 18px 24px;
 }
 
-/* Menu sections in order of importance: stats, words, how to learn, settings, backup, offline, sources.
-   The heading pulls a line after it, so a long sheet has a visible hierarchy instead of one list. */
+/* A section of a sheet ("What to expect" in the guide). The heading pulls a line after it, so a long sheet has a
+   visible hierarchy instead of one list. */
 .section {
   padding: 16px 0;
   border-top: 1px solid var(--line);
-}
-
-.section:first-child {
-  border-top: 0;
 }
 
 .section h3 {
@@ -1547,7 +1523,7 @@ a.button {
   cursor: pointer;
 }
 
-/* Word list */
+/* Text fields: 16 px at least, so iOS does not zoom the page when the field gets the focus. */
 
 .search-field {
   width: 100%;
@@ -1557,45 +1533,11 @@ a.button {
   border-radius: 14px;
   background: var(--bg);
   color: inherit;
-  font: 16px/1.4 inherit;
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.4;
   -webkit-user-select: text;
   user-select: text;
-}
-
-.word-list {
-  display: grid;
-  gap: 8px;
-}
-
-.word-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface-2);
-}
-
-.word-body {
-  flex: 1 1 140px;
-  min-width: 0;
-  font-size: 15px;
-}
-
-.word-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  overflow-wrap: anywhere;
-}
-
-.word-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
 }
 
 .segments {
@@ -2278,10 +2220,452 @@ a.button {
   }
 }
 
-/* T13: row errors of the Google Sheet in the menu. */
+/* ===== T18: the menu as one short page, and a page for each part (variant A of the mockup) ===== */
+
+/* The main menu: a bottom sheet from 64 px under the top (and never under the blurred status bar of the iPhone), so
+   the rows stay low, where the thumb is. */
+.sheet.menu-main {
+  height: calc(100vh - max(64px, var(--safe-top)));
+  height: calc(100dvh - max(64px, var(--safe-top)));
+  max-height: none;
+}
+
+#menu .sheet-header h2,
+#connect-here .sheet-header h2 {
+  font-size: 28px;
+}
+
+#menu .overlay-backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+/* "Add word" goes across the whole sheet (a flex button alone would be only as wide as its text). */
+.menu-main .sheet-body > .button {
+  width: 100%;
+}
+
+/* `label.button` inherits the font (a stronger selector than `.button`), so a label like "Add photo" or "Load backup"
+   gets the size and weight of the buttons next to it here. */
+#menu label.button {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+#menu label.button.small {
+  font-size: 15px;
+}
+
+/* Banners and "Undo last grade" only when they have something to say. */
+.menu-top {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+/* Rows of the menu: the name, a short value and a chevron to the page. The quiet rows under them are smaller. */
+.nav {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.nav.quiet {
+  margin-top: 28px;
+}
+
+.nav-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font-size: 17px;
+  text-align: left;
+}
+
+.nav.quiet .nav-row {
+  min-height: 48px;
+  color: var(--text-2);
+  font-size: 15px;
+}
+
+.nav-what {
+  flex: 1;
+}
+
+.nav-value {
+  color: var(--muted);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nav-value.ok {
+  color: var(--know);
+}
+
+.nav-value.bad {
+  color: var(--dont-know);
+}
+
+.nav-row .icon {
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+
+/* A page: "‹ Menu" on the left of the header, the close on the right, the title in the body. */
+.back {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.page-title {
+  margin: 4px 0 12px;
+  font-size: 28px;
+  letter-spacing: normal;
+}
+
+.page-title.tight {
+  margin-bottom: 4px;
+}
+
+.cap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.cap::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.page-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  font-size: 16px;
+}
+
+.page-line .muted {
+  font-size: 15px;
+}
+
+.page-line .number {
+  font-variant-numeric: tabular-nums;
+}
+
+.page-hint {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.page-hint.first {
+  margin-top: 0;
+}
+
+.page-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.page-buttons.wide {
+  display: grid;
+}
+
+#menu .button.small {
+  min-height: 40px;
+}
+
+.field-name {
+  display: block;
+  margin: 16px 0 6px;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.text-field {
+  width: 100%;
+  min-height: 50px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 17px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.search-field::placeholder,
+.text-field::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* A text button inside a sentence ("Paste a list"). The padding makes the touch area 44 px high, and the negative
+   margin keeps the line where it was. */
+.link-button {
+  margin: -12px 0;
+  padding: 12px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+}
+
+.page-error {
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+/* The main button of a page at the bottom of the screen ("Add"). */
+.bottom-bar {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  display: grid;
+}
+
+.add-word {
+  padding-bottom: 76px;
+}
+
+/* Words: the view segments and one line per word. */
+.seg {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.seg button {
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.seg button[aria-pressed='true'] {
+  border-color: var(--play);
+  background: var(--play);
+  color: var(--on-accent);
+}
+
+.word-list {
+  border-top: 1px solid var(--line);
+}
+
+.word-row {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-height: 50px;
+  padding: 12px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+
+.word-row b {
+  min-width: 0;
+  max-width: 70%;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 650;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.word-pl {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 15px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.word-src {
+  flex: none;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.list-count {
+  margin-top: 10px;
+}
+
+.list-more {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.reports .cap {
+  margin-top: 24px;
+}
+
+.reports p + p {
+  margin-top: 6px;
+}
+
+/* The actions of one word: a panel at the bottom of the page. A tap outside it (on the clear layer under it) closes it. */
+.actions-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.actions-panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  display: grid;
+  gap: 8px;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 18px calc(24px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  border-radius: 20px 20px 0 0;
+  background: var(--surface-2);
+  animation: slide-up var(--time-enter) var(--ease-in);
+}
+
+.actions-word {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 2px 8px;
+}
+
+.actions-word b {
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+
+.actions-word span {
+  min-width: 0;
+  color: var(--muted);
+}
+
+/* The level and the state of the card, under the word: the grid gap is taken back, so it stands close to it. */
+.actions-status {
+  margin: -8px 2px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.actions-panel .button {
+  background: var(--surface);
+}
+
+.button.danger {
+  color: var(--dont-know);
+}
+
+/* Google Sheet, Progress, Settings and Backup. */
+.sheet-page .text-field {
+  margin-top: 8px;
+}
+
+.sheet-page .error-text {
+  margin-top: 10px;
+}
+
 #sheet-section .errors {
   margin: 8px 0 0;
   padding-left: 18px;
   font-size: 13px;
   color: var(--dont-know);
+}
+
+.stats-page > .button {
+  width: 100%;
+  margin-top: 18px;
+}
+
+.sources p + p {
+  margin-top: 6px;
+}
+
+.backup-page .page-buttons {
+  margin-top: 16px;
+}
+
+.connect-text {
+  color: var(--text-2);
+}
+
+.connect-text + .page-buttons {
+  margin-top: 16px;
+}
+
+/* Low screens (iPhone SE, 375x667): the main menu fits without scrolling, also with a banner. */
+@media (max-height: 700px) {
+  .sheet.menu-main {
+    height: calc(100vh - max(16px, var(--safe-top)));
+    height: calc(100dvh - max(16px, var(--safe-top)));
+  }
+  .nav-row {
+    min-height: 52px;
+  }
+  .nav.quiet {
+    margin-top: 16px;
+  }
+  .nav.quiet .nav-row {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .actions-panel {
+    animation-name: fade;
+    animation-duration: 80ms;
+  }
 }

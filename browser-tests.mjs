@@ -3,7 +3,8 @@
 // the four grade buttons under the card (Trash, Don't know, Not sure, Know), a double tap as undo, a quiet study
 // screen (the word, the translation and the speaker, with the game bar over the card), the quiet
 // lowering of a grade after 8 s, the home screen with level, goals and "Play", rounds, wins, the gesture tutorial only from
-// the menu, decks (on, off, add and remove), prefers-reduced-motion, a small screen, no sideways scrolling, offline,
+// the menu, the menu and its pages (T18: Words with the word actions, Add word, Google Sheet, Progress, Settings,
+// Backup, Offline), decks (on, off, add and remove), prefers-reduced-motion, a small screen, no sideways scrolling, offline,
 // service worker updates and the backup, and at the end the engine: review cap and order by urgency, catch-up
 // mode, streak with freezes, interference, leech and the badge on the icon.
 // It works on a copy of dist/ in a work folder outside the repo.
@@ -13,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isBasic } from './src/study.js'
+import { fakeServices, loadScript } from './fake-sheet-script.mjs'
 
 const ROOT = dirname(fileURLToPath(import.meta.url))
 // The work folder keeps a copy of dist/, the Chrome profile and screenshots. It is outside the repo, because Chrome on
@@ -92,24 +94,6 @@ let nr = 0
 const pending = new Map()
 const consoleErrors = []
 const log = []
-// T13: a fake Google Sheet. CDP Fetch catches every request to docs.google.com, so the test never asks Google.
-// Without a fake sheet the request fails like a lost connection.
-let fakeSheet = null
-const sheetRequests = []
-function answerFakeSheet({ requestId, request }) {
-  sheetRequests.push(request.url)
-  if (!fakeSheet) return cdp('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' })
-  return cdp('Fetch.fulfillRequest', {
-    requestId,
-    responseCode: fakeSheet.status || 200,
-    responseHeaders: [
-      { name: 'Content-Type', value: fakeSheet.type },
-      { name: 'Access-Control-Allow-Origin', value: '*' },
-      { name: 'Cache-Control', value: 'no-store' },
-    ],
-    body: Buffer.from(fakeSheet.body, 'utf8').toString('base64'),
-  })
-}
 ws.onmessage = (e) => {
   const m = JSON.parse(e.data)
   if (m.id && pending.has(m.id)) {
@@ -124,12 +108,33 @@ ws.onmessage = (e) => {
   } else if (m.method === 'Log.entryAdded') {
     log.push(`${m.params.entry.level} ${m.params.entry.source}: ${m.params.entry.text} ${m.params.entry.url || ''}`)
   } else if (m.method === 'Fetch.requestPaused') {
-    answerFakeSheet(m.params).catch((error) => log.push(`fake sheet: ${error.message}`))
+    answerFakeScript(m.params).catch((error) => log.push(`fake script: ${error.message}`))
   } else if (m.method === 'ServiceWorker.workerErrorReported') {
     log.push(`SW error: ${JSON.stringify(m.params.errorMessage)}`)
   } else if (m.method === 'ServiceWorker.workerVersionUpdated') {
     for (const v of m.params.versions) log.push(`SW version ${v.versionId}: ${v.runningStatus} / ${v.status} ${v.scriptURL}`)
   }
+}
+// T16: a fake sheet script. CDP Fetch catches every request to script.google.com and answers it with the real script
+// logic (apps-script/core.js) on a fake sheet, so the test never asks Google. Without a fake sheet the request fails
+// like a lost connection.
+const sheetScript = loadScript()
+let fakeSheet = null
+const scriptRequests = []
+async function answerFakeScript({ requestId, request }) {
+  const body = request.postData ?? (request.postDataEntries || []).map((e) => Buffer.from(e.bytes || '', 'base64').toString('utf8')).join('')
+  scriptRequests.push({ url: request.url, method: request.method, body: JSON.parse(body || '{}') })
+  if (!fakeSheet) return cdp('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' })
+  const answer = sheetScript.handleRequest(body, fakeSheet.services)
+  return cdp('Fetch.fulfillRequest', {
+    requestId,
+    responseCode: 200,
+    responseHeaders: [
+      { name: 'Content-Type', value: 'application/json; charset=utf-8' },
+      { name: 'Access-Control-Allow-Origin', value: '*' },
+    ],
+    body: Buffer.from(answer, 'utf8').toString('base64'),
+  })
 }
 const cdp = (method, params = {}) =>
   new Promise((resolve, reject) => {
@@ -230,26 +235,56 @@ const library = () =>
   js(`new Promise((ok, no) => { const r = indexedDB.open('mmf'); r.onerror = () => no(r.error); r.onsuccess = () => { const g = r.result.transaction('dane').objectStore('dane').get('talia'); g.onsuccess = () => { ok(g.result); r.result.close() } } })`)
 const play = () => js(`document.getElementById('play-reviews').click(); 1`)
 const clickByText = (where, text) => js(`[...document.querySelectorAll(${JSON.stringify(where)} + ' button')].find((b) => b.textContent === ${JSON.stringify(text)}).click()`)
-// The menu is hidden on the study screen (B), so to read stats during a session we open it
-// by script. The table of numbers is under "Details", so we open it before reading.
+// T18: the menu is one short page, and every part has its own page, opened with a tap on its row. A sheet slides in,
+// so a tap waits until it stands still. The menu is hidden on the study screen (B), so to read stats during a session
+// we open it by script.
+const menuSettled = () => waitFor(`[...document.querySelectorAll('#menu .sheet, #menu .actions-panel')].every((e) => e.getAnimations().every((a) => a.playState !== 'running'))`, 3000)
+const menuPage = () => js(`document.getElementById('menu').hidden ? null : document.querySelector('#menu .menu-page')?.dataset.page || ''`)
 async function openMenu() {
   if (!(await js(`document.getElementById('menu').hidden`))) return
   await js(`document.getElementById('menu-button').click(); 1`)
   await waitFor(`!document.getElementById('menu').hidden`)
-  await wait(250)
-  await js(`(() => { const d = document.getElementById('stats-details'); if (d) d.open = true })(); 1`)
-  await wait(120)
+  await menuSettled()
+}
+async function backToMainMenu() {
+  if (!(await menuPage())) return
+  // An open word panel covers the menu: a tap outside it only closes it, like for a user.
+  if (await js(`!!document.getElementById('word-actions')`)) {
+    await tap('.actions-backdrop', true)
+    await waitFor(`!document.getElementById('word-actions')`, 3000)
+  }
+  await tap('#menu-back')
+  await waitFor(`!!document.querySelector('#menu .menu-main')`, 3000)
+  await menuSettled()
+}
+async function openMenuPage(name) {
+  await openMenu()
+  if ((await menuPage()) === name) return
+  await backToMainMenu()
+  await tap(name === 'add' ? '#open-add-word' : `#nav-${name}`)
+  await waitFor(`document.querySelector('#menu .menu-page')?.dataset.page === ${JSON.stringify(name)}`, 3000)
+  await menuSettled()
+  // The table of numbers is under "Details", so we open it before reading.
+  if (name === 'progress') await js(`(() => { const d = document.getElementById('stats-details'); if (d) d.open = true })(); 1`)
+}
+async function closeMenu() {
+  await js(`document.querySelector('#menu .sheet-header .close')?.click(); 1`)
+  await waitFor(`document.getElementById('menu').hidden`, 3000)
+  await wait(150)
 }
 async function menuHas(name, value) {
   const wasOpen = !(await js(`document.getElementById('menu').hidden`))
-  await openMenu()
+  await openMenuPage('progress')
   const text = (await menuText()).replaceAll('\u00a0', ' ')
-  if (!wasOpen) {
-    await js(`document.querySelector('#menu .close')?.click(); 1`)
-    await wait(150)
-  }
+  if (!wasOpen) await closeMenu()
   return text.includes(`${name}\n${value}`)
 }
+// A text typed into a field, with the input event the app listens to.
+const type = (selector, text) =>
+  js(`(() => { const f = document.querySelector(${JSON.stringify(selector)}); f.value = ${JSON.stringify(text)}; f.dispatchEvent(new Event('input', { bubbles: true })) })(); 1`)
+// The rows of the main menu, in order: "Add word" and the names of the rows.
+const menuRows = () => js(`[...document.querySelectorAll('#menu .menu-main #open-add-word, #menu .menu-main .nav-row')].map((e) => (e.querySelector('.nav-what') || e).textContent)`)
+const MENU_ROWS = ['Add word', 'Words', 'Google Sheet', 'Progress', 'Settings', 'Backup', 'How to learn', 'Gestures', 'Offline']
 // Does the screen content fit without scrolling (the app is meant to be one screen).
 const fits = (selector) => js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); return !e || e.scrollHeight <= e.clientHeight + 1 })()`)
 
@@ -363,8 +398,6 @@ const resultProbe = (tone) =>
     k.remove()
     return r
   })()`)
-
-const firstH3s = () => js(`[...document.querySelectorAll('#menu .section')].map((s) => s.querySelector('h3')?.textContent || '')`)
 
 // Contrast by WCAG 2.1. The background comes from the first ancestor with an opaque fill.
 const contrast = (selector) =>
@@ -771,24 +804,48 @@ try {
   await screenshot('session-end')
 
   // ---------------------------------------------------------------------------------------------
-  // Menu: stats in sentences, the tutorial can be opened again, "Skip" in the word list
+  // Menu (T18): a short main page, stats in sentences on Progress, the tutorial can be opened again, Words
   // ---------------------------------------------------------------------------------------------
   await openMenu()
+  check('menu: rows in order of importance', JSON.stringify(await menuRows()) === JSON.stringify(MENU_ROWS), (await menuRows()).join(' | '))
+  check('menu: the main page does not scroll sideways', (await scrollsSideways()) === '', await scrollsSideways())
+  const mainLook = await js(`(() => {
+    const px = (e, p) => getComputedStyle(e)[p]
+    const row = document.getElementById('nav-words')
+    const quiet = document.getElementById('nav-backup')
+    const add = document.getElementById('open-add-word')
+    return {
+      title: px(document.querySelector('#menu .menu-main h2'), 'fontSize'),
+      top: Math.round(document.querySelector('#menu .menu-main').getBoundingClientRect().top),
+      add: [Math.round(add.getBoundingClientRect().height), px(add, 'fontSize'), px(add, 'backgroundColor')],
+      addWide: Math.round(add.getBoundingClientRect().width) === Math.round(document.querySelector('#menu .menu-main .nav').getBoundingClientRect().width),
+      row: [Math.round(row.getBoundingClientRect().height), px(row, 'fontSize'), px(row.querySelector('.nav-value'), 'fontSize')],
+      quiet: [Math.round(quiet.getBoundingClientRect().height), px(quiet, 'fontSize'), px(quiet, 'color')],
+      chevrons: document.querySelectorAll('#menu .nav:not(.quiet) .nav-row [data-icon="next"]').length,
+    }
+  })()`)
+  check(
+    'T18: the main menu as in the mockup - title 28px, sheet from 64px, "Add word" 52px across the sheet, rows 58px with a chevron, quiet rows 48px',
+    mainLook.title === '28px' && mainLook.top === 64 && mainLook.add.join() === '52,17px,rgb(236, 236, 238)' && mainLook.addWide && mainLook.row.join() === '58,17px,15px' && mainLook.quiet.join() === '48,15px,rgb(201, 203, 209)' && mainLook.chevrons === 4,
+    JSON.stringify(mainLook),
+  )
+  await screenshot('menu')
+  await openMenuPage('progress')
   const menu = await menuText()
   check('menu: stats as short sentences', /You know \d+ of \d+ words/.test(menu), menu.split('\n').slice(0, 8).join(' | '))
   check('menu: the table of numbers only under "Details"', (await js(`!!document.getElementById('stats-details')`)) && menu.includes('Details'))
   check('menu: no rank and no points', !/Rank|Points/i.test(menu), menu.split('\n').filter((l) => /rank|points/i.test(l)).join(' | ') || 'none')
   check('menu: the heatmap stays', (await js(`document.querySelectorAll('#menu .heatmap .day:not(.before)').length`)) === 30)
-  check('menu: sections in order of importance', (await firstH3s()).join(' | ') === ' | Stats | Decks | Google Sheet | Words | How to learn | Settings | Backup | Offline | Sources and license', (await firstH3s()).join(' | '))
-  check('menu: the sheet does not scroll sideways', (await scrollsSideways()) === '', await scrollsSideways())
+  check('menu: hard words are on Progress', await js(`/hard words/i.test(document.getElementById('hard-words')?.textContent || '')`), await js(`document.getElementById('hard-words')?.textContent || 'none'`))
   const sentenceContrast = await contrast('#menu .sentences p')
   check('menu: stat sentences have a contrast of at least 4.5:1', sentenceContrast >= 4.5, `${sentenceContrast}:1`)
 
-  await clickByText('#menu', 'Gestures')
+  await backToMainMenu()
+  await tap('#open-gestures')
   check('menu: "Gestures" opens the tutorial again', await waitFor(`!document.getElementById('tutorial').hidden`, 3000))
   await closeTutorial()
 
-  await openMenu()
+  await openMenuPage('words')
   // The whole deck in pages: the first page, then "Show more" adds the next one.
   await js(`(() => { const p = document.getElementById('search'); p.value = ''; p.dispatchEvent(new Event('input')) })()`)
   await waitFor(`!!document.querySelector('#word-list .word-row')`)
@@ -796,13 +853,51 @@ try {
   const firstPage = await js(`document.querySelectorAll('#word-list .word-row').length`)
   check('words: the list shows a page of up to 100 words, not 50', firstPage === Math.min(100, listTotal), `${firstPage} of ${listTotal}`)
   check('words: "Show more" only when words are left', (await js(`!!document.getElementById('words-more')`)) === listTotal > 100)
+  const wordRows = await js(`[...document.querySelectorAll('#word-list .word-row')].map((r) => ({ word: r.dataset.word, buttons: r.querySelectorAll('button, a, label').length, height: Math.round(r.getBoundingClientRect().height) }))`)
+  check(
+    'T18 AC2: one line per word (50px), with no buttons inside a row',
+    wordRows.length > 0 && wordRows.every((r) => r.buttons === 0 && r.height === 50),
+    JSON.stringify(wordRows.filter((r) => r.buttons || r.height !== 50).slice(0, 5)),
+  )
+  const rowLook = await js(`(() => {
+    const r = document.querySelector('#word-list .word-row')
+    const px = (e, p) => getComputedStyle(e)[p]
+    return { en: [px(r.querySelector('b'), 'fontSize'), px(r.querySelector('b'), 'fontWeight')], pl: [px(r.querySelector('.word-pl'), 'fontSize'), px(r.querySelector('.word-pl'), 'color'), px(r.querySelector('.word-pl'), 'textOverflow')], search: Math.round(document.getElementById('search').getBoundingClientRect().height), seg: Math.round(document.getElementById('words-in-study').getBoundingClientRect().height) }
+  })()`)
+  check(
+    'T18 AC2: a word line as in the mockup - English 16px/650, Polish 15px muted with an ellipsis, search 48px, segments 40px',
+    rowLook.en.join() === '16px,650' && rowLook.pl.join() === '15px,rgb(138, 141, 149),ellipsis' && rowLook.search === 48 && rowLook.seg === 40,
+    JSON.stringify(rowLook),
+  )
+  // A new word (no card yet) has "Already know" as its first action.
+  const newWord = await js(`(() => { const k = JSON.parse(localStorage.getItem('mmf-v1')).karty; return [...document.querySelectorAll('#word-list .word-row')].map((r) => r.dataset.word).reverse().find((id) => !k[id]) })()`)
+  const wordActions = () => js(`[...document.querySelectorAll('#word-actions .button')].map((b) => b.textContent)`)
+  await tap(`#word-list .word-row[data-word="${newWord}"]`)
+  await waitFor(`!!document.getElementById('word-actions')`, 3000)
+  await menuSettled()
+  check(
+    'T18 AC2: a tap on a word opens its actions at the bottom: Already know, Reset progress, Add photo, Report error, Remove',
+    (await js(`document.querySelector('#word-actions .actions-word b')?.textContent`)) === newWord && (await wordActions()).join() === 'Already know,Reset progress,Add photo,Report error,Remove',
+    `${newWord}: ${(await wordActions()).join(', ')}`,
+  )
+  check('T18 AC2: the actions panel stands at the bottom of the screen', await js(`Math.round(document.getElementById('word-actions').getBoundingClientRect().bottom) === innerHeight`))
+  const actionFonts = await js(`[...document.querySelectorAll('#word-actions .button')].map((b) => getComputedStyle(b).fontSize + ' ' + getComputedStyle(b).fontWeight)`)
+  check('T18 AC2: every action (also "Add photo") has the same 17px/700 text', actionFonts.every((f) => f === '17px 700'), actionFonts.join(', '))
+  await screenshot('word-actions')
+  await tap('.actions-backdrop', true)
+  check('T18 AC2: a tap outside the panel closes it', await waitFor(`!document.getElementById('word-actions')`, 3000))
   await js(`(() => { const p = document.getElementById('search'); p.value = 'apple'; p.dispatchEvent(new Event('input')) })()`)
   await waitFor(`[...document.querySelectorAll('#word-list .word-row b')].some((b) => b.textContent === 'apple')`)
-  const wordButtons = await js(
-    `(() => { const w = [...document.querySelectorAll('#word-list .word-row')].find((e) => e.querySelector('b').textContent === 'apple'); return [...w.querySelectorAll('button')].map((b) => b.textContent).join(',') })()`,
+  await tap('#word-list .word-row[data-word="apple"]')
+  await waitFor(`!!document.getElementById('word-actions')`, 3000)
+  await menuSettled()
+  const appleActions = await wordActions()
+  check(
+    'words: "Remove" is the last action of a word, in red, and "Already know" is only for a new word',
+    appleActions.at(-1) === 'Remove' && !appleActions.includes('Already know') && (await js(`getComputedStyle(document.getElementById('remove-word')).color`)) === 'rgb(232, 105, 91)',
+    appleActions.join(', '),
   )
-  check('words: "Remove" is the first button of a word', wordButtons.startsWith('Remove'), wordButtons)
-  await js(`document.querySelector('#word-list button[aria-label="Remove apple"]').click(); 1`)
+  await tap('#remove-word')
   check(
     'words: "Remove" throws the word out of study and off the list',
     await waitFor(
@@ -810,13 +905,69 @@ try {
     ),
     await toastText(),
   )
-  await js(`document.getElementById('words-removed').click(); 1`)
-  check('words: the view "Removed" shows the removed word', await waitFor(`document.getElementById('words-removed').textContent.startsWith('Removed (') &&[...document.querySelectorAll('#word-list .word-row b')].some((b) => b.textContent === 'apple')`), await js(`document.getElementById('word-list').textContent`))
-  await js(`[...document.querySelectorAll('#word-list button')].find((b) => b.textContent === 'Restore').click(); 1`)
+  check('words: the panel closes after "Remove"', await waitFor(`!document.getElementById('word-actions')`, 3000))
+  await tap('#words-removed')
+  check('words: the view "Removed" shows the removed word', await waitFor(`/^Removed \\d+$/.test(document.getElementById('words-removed').textContent) && [...document.querySelectorAll('#word-list .word-row b')].some((b) => b.textContent === 'apple')`), await js(`document.getElementById('word-list').textContent`))
+  await tap('#word-list .word-row[data-word="apple"]')
+  await waitFor(`!!document.getElementById('word-actions')`, 3000)
+  await menuSettled()
+  check('words: a removed word has "Restore" and "Report error"', (await wordActions()).join() === 'Restore,Report error', (await wordActions()).join(', '))
+  await tap('#restore-word')
   check('words: "Restore" gives the word back to study', await waitFor(`!JSON.parse(localStorage.getItem('mmf-v1')).pominiete.apple`))
-  await js(`document.getElementById('words-in-study').click(); 1`)
-  await js(`document.querySelector('#menu .close').click(); 1`)
-  await wait(200)
+  await tap('#words-in-study')
+  await js(`(() => { const p = document.getElementById('search'); p.value = ''; p.dispatchEvent(new Event('input')) })()`)
+
+  // T18 AC4: every page has "‹ Menu" back to the menu and the close, on a full screen in palette A.
+  for (const [page, title] of [
+    ['words', 'Words'],
+    ['sheet', 'Google Sheet'],
+    ['progress', 'Progress'],
+    ['settings', 'Settings'],
+    ['backup', 'Backup'],
+    ['offline', 'Offline'],
+    ['add', 'Add word'],
+  ]) {
+    await openMenuPage(page)
+    const look = await js(`(() => {
+      const s = document.querySelector('#menu .menu-page')
+      const h = s.querySelector('.page-title')
+      const back = s.querySelector('#menu-back')
+      const close = s.querySelector('.sheet-header .close')
+      const box = s.getBoundingClientRect()
+      return {
+        title: h.textContent,
+        font: getComputedStyle(h).fontSize + ' ' + getComputedStyle(h).fontWeight,
+        back: back?.textContent,
+        backIcon: back?.querySelector('[data-icon]')?.dataset.icon,
+        close: close ? Math.round(close.getBoundingClientRect().width) + 'x' + Math.round(close.getBoundingClientRect().height) : '',
+        background: getComputedStyle(s).backgroundColor,
+        fullScreen: Math.round(box.top) === 0 && Math.round(box.height) === innerHeight,
+      }
+    })()`)
+    check(
+      `T18 AC4: ${title} - "‹ Menu" on the left, the 44px close on the right, the title 28px/800, a full screen in palette A`,
+      look.title === title && look.font === '28px 800' && look.back === 'Menu' && look.backIcon === 'back' && look.close === '44x44' && look.background === 'rgb(19, 20, 23)' && look.fullScreen,
+      JSON.stringify(look),
+    )
+    check(`T18: ${title} does not scroll sideways`, (await scrollsSideways()) === '', await scrollsSideways())
+    if (page === 'sheet') {
+      const sheetPage = await js(`(() => ({ text: document.getElementById('sheet-section').innerText, placeholder: document.getElementById('sheet-link')?.placeholder, connectOff: document.getElementById('sheet-connect')?.disabled }))()`)
+      check(
+        'T18: Google Sheet without a sheet - "Not connected yet", where to find the link, the field and Connect (off while empty)',
+        /Not connected yet/i.test(sheetPage.text) && sheetPage.text.includes('Fiszki > Połącz z telefonem') && sheetPage.placeholder === 'Paste the link' && sheetPage.connectOff === true,
+        JSON.stringify(sheetPage),
+      )
+    }
+    await screenshot(`menu-${page}`)
+    await tap('#menu-back')
+    const back = await waitFor(`!document.getElementById('menu').hidden && !!document.querySelector('#menu .menu-main')`, 3000)
+    await menuSettled()
+    await openMenuPage(page)
+    await tap('#menu .menu-page .sheet-header .close')
+    const closed = await waitFor(`document.getElementById('menu').hidden`, 3000)
+    check(`T18 AC4: ${title} - "‹ Menu" goes back to the menu and the close closes it`, back && closed)
+    await wait(150)
+  }
 
   // ---------------------------------------------------------------------------------------------
   // Offline: server off, a normal reload and an address with a parameter
@@ -863,9 +1014,20 @@ try {
   // ---------------------------------------------------------------------------------------------
   // Pasting text, the backup and the real Oxford 3000 deck
   // ---------------------------------------------------------------------------------------------
-  await openMenu()
-  await clickByText('#menu', 'Add words')
-  await waitFor(`!!document.getElementById('paste')`)
+  // T18 AC3: the Add word page has three fields and "Paste a list", which opens adding a list or a file as before.
+  await openMenuPage('add')
+  const addPage = await js(`(() => ({
+    fields: [...document.querySelectorAll('#add-word-section .field-name')].map((l) => l.textContent + ':' + (document.getElementById(l.htmlFor)?.id || '')),
+    sheetHint: /Google Sheet/.test(document.getElementById('add-word-section').innerText),
+    add: (() => { const b = document.getElementById('new-word-add').getBoundingClientRect(); return [Math.round(b.height), Math.round(innerHeight - b.bottom), Math.round(b.left)] })(),
+  }))()`)
+  check(
+    'T18 AC3: Add word - English, Polish and Sentence (optional), "Add" at the bottom, no sheet hint without a sheet',
+    addPage.fields.join() === 'English:new-word-en,Polish:new-word-pl,Sentence (optional):new-word-sentence' && !addPage.sheetHint && addPage.add.join() === '52,24,18',
+    JSON.stringify(addPage),
+  )
+  await tap('#paste-list')
+  check('T18 AC3: "Paste a list" opens adding a list or a file', await waitFor(`!document.getElementById('add-words').hidden && !!document.getElementById('paste') && !!document.querySelector('#add-words label[for="words-file"]') && document.getElementById('menu').hidden`, 3000))
   await js(`const p = document.getElementById('paste'); p.value = 'May ; maj\\nmay ; móc\\napple ; jabłko (owoc)\\nno separator'; p.dispatchEvent(new Event('input'))`)
   check('paste preview', await waitFor(`document.querySelector('#preview .summary')?.textContent === '2 new, 1 updated, 1 error'`), await js(`document.getElementById('preview')?.innerText`))
   await js(`document.getElementById('add-words-button').click()`)
@@ -888,9 +1050,27 @@ try {
   check('the state from before loading is kept', await js(`!!localStorage.getItem('mmf-v1-przed-wczytaniem') && JSON.parse(localStorage.getItem('mmf-v1-przed-wczytaniem')).exp === ${raw.exp}`))
   check('the backup dialog describes joining', String(await js(`window.__question`)).includes('joined with the current'), String(await js(`window.__question`)).replace(/\n+/g, ' | '))
 
+  // T18 AC3: one word from the Add word page goes to the words on the phone and to the list in Words.
+  await openMenuPage('add')
+  await tap('#new-word-add')
+  check('T18 AC3: "Add" with empty fields says what is missing', await waitFor(`document.getElementById('new-word-error')?.textContent === 'Write the English word.'`, 3000), await js(`document.getElementById('new-word-error')?.textContent || 'no error'`))
+  await type('#new-word-en', 'wanderlust')
+  await type('#new-word-pl', 'żądza podróży')
+  await type('#new-word-sentence', 'Her wanderlust took her to Peru.')
+  await tap('#new-word-add')
+  check('T18 AC3: "Add" adds the word and says so', await waitFor(`document.getElementById('toast').textContent === 'Added "wanderlust".'`, 5000), await toastText())
+  const added = (await library()).slowa.find((w) => w.id === 'wanderlust')
+  check('T18 AC3: the word is in the saved words with its sentence', !!added && added.pl === 'żądza podróży' && added.zdanie === 'Her wanderlust took her to Peru.' && added.talia === 'My words', JSON.stringify(added))
+  check('T18 AC3: the fields are empty for the next word', await js(`['new-word-en', 'new-word-pl', 'new-word-sentence'].every((id) => document.getElementById(id).value === '') && !document.getElementById('new-word-error')`))
+  await openMenuPage('words')
+  await type('#search', 'wanderlust')
+  check('T18 AC3: the new word is in Words', await waitFor(`!!document.querySelector('#word-list .word-row[data-word="wanderlust"]')`, 3000), await js(`document.getElementById('word-list').innerText`))
+  await type('#search', '')
+  await closeMenu()
+
   const cardsBeforeOxford = Object.keys((await saved()).karty).length
-  await openMenu()
-  await clickByText('#menu', 'Add words')
+  await openMenuPage('add')
+  await tap('#paste-list')
   await waitFor(`!!document.getElementById('paste')`)
   const startOxford = Date.now()
   await fileToInput('#words-file', OXFORD)
@@ -1395,6 +1575,24 @@ try {
     await js(`[...document.querySelectorAll('.home-buttons button')].every((b) => b.getBoundingClientRect().height >= 44)`),
     await js(`[...document.querySelectorAll('.home-buttons button')].map((b) => Math.round(b.getBoundingClientRect().height)).join(', ')`),
   )
+  // T18 AC1: the main menu fits the iPhone SE with no scrolling, every row on the screen.
+  await openMenu()
+  const seMenu = await js(`(() => {
+    const body = document.querySelector('#menu .menu-main .sheet-body')
+    const rows = [...body.querySelectorAll('#open-add-word, .nav-row')]
+    return {
+      overflow: Math.round(body.scrollHeight - body.clientHeight),
+      offScreen: rows.filter((e) => { const r = e.getBoundingClientRect(); return r.top < 0 || r.bottom > innerHeight + 0.5 || r.height < 44 }).map((e) => e.id),
+    }
+  })()`)
+  const seRows = await menuRows()
+  check(
+    'T18 AC1: at 375x667 the menu has no vertical scroll and shows Add word, Words, Google Sheet, Progress, Settings, Backup, How to learn, Gestures, Offline',
+    seMenu.overflow <= 0 && seMenu.offScreen.length === 0 && JSON.stringify(seRows) === JSON.stringify(MENU_ROWS),
+    JSON.stringify({ ...seMenu, rows: seRows }),
+  )
+  await screenshot('menu-se')
+  await closeMenu()
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
   await wait(300)
 
@@ -1415,7 +1613,7 @@ try {
   await waitFor(`!!document.getElementById('play-reviews')`, 5000)
   const deckToggle = (name) => `#decks-section .toggle[data-deck="${JSON.stringify(name).slice(1, -1)}"]`
   const decksText = () => js(`document.getElementById('decks-section').innerText`)
-  await openMenu()
+  await openMenuPage('settings')
   const menuDecks = await decksText()
   check('decks: the menu has a section with the deck list and toggles', /Oxford 3000/.test(menuDecks) && (await js(`document.querySelectorAll('#decks-section .toggle').length`)) >= 2, menuDecks.replace(/\n+/g, ' | '))
   check('decks: all on by default', await js(`[...document.querySelectorAll('#decks-section .toggle')].every((b) => b.getAttribute('aria-checked') === 'true')`))
@@ -1435,15 +1633,15 @@ try {
     await js(`(() => { const z = JSON.parse(localStorage.getItem('mmf-v1')); return z.wersja === 1 && z.ustawienia.wylaczoneTalie.includes('Przykład') })()`),
     await js(`JSON.stringify(JSON.parse(localStorage.getItem('mmf-v1')).ustawienia.wylaczoneTalie)`),
   )
-  await js(`document.getElementById('menu').querySelector('.close').click(); 1`)
-  await wait(300)
+  await closeMenu()
+  await wait(150)
   check('decks: words of a turned off deck leave study', await waitFor(`!!document.getElementById('play-reviews') && document.getElementById('play-reviews').disabled`, 5000), (await stageText()).replace(/\n+/g, ' | '))
 
-  await openMenu()
+  await openMenuPage('settings')
   await js(`document.querySelector(${JSON.stringify(deckToggle('Przykład'))}).click(); 1`)
   await wait(300)
-  await js(`document.getElementById('menu').querySelector('.close').click(); 1`)
-  await wait(300)
+  await closeMenu()
+  await wait(150)
   check(
     'decks: turning the deck on gives the words back to study with their progress',
     (await js(`document.getElementById('deck-progress').getAttribute('aria-label')`)) === progressBeforeOff,
@@ -1452,7 +1650,7 @@ try {
   check('decks: after turning on there is something to review again', await waitFor(`!document.getElementById('play-reviews').disabled`, 5000))
 
   // A new deck with its own name, and then removing it with its progress.
-  await openMenu()
+  await openMenuPage('settings')
   await clickByText('#decks-section', 'Add deck')
   await waitFor(`!!document.getElementById('paste')`)
   await wait(400)
@@ -1466,7 +1664,7 @@ try {
   check('decks: adding a deck closes the sheet', await waitFor(`document.getElementById('add-words').hidden`, 8000))
   const t4 = await library()
   check('decks: new words have the deck name from the field', t4.slowa.filter((w) => w.talia === 'My list').length === 2 && t4.talie.some((d) => d.nazwa === 'My list'), JSON.stringify(t4.talie.map((d) => d.nazwa)))
-  await openMenu()
+  await openMenuPage('settings')
   check('decks: the new deck is on the list with numbers', /My list/.test(await decksText()) && /0 \/ 2 known/.test(await decksText()), (await decksText()).replace(/\n+/g, ' | '))
 
   await js(`window.confirm = (text) => { window.__deckQuestion = text; return true }`)
@@ -1476,8 +1674,7 @@ try {
   const t5 = await library()
   check('decks: words of the removed deck go away from the database, the rest stays', !t5.slowa.some((w) => w.talia === 'My list') && t5.slowa.length === t4.slowa.length - 2 && !t5.talie.some((d) => d.nazwa === 'My list'), `${t5.slowa.length} words`)
   check('decks: removing does not touch the progress of other decks', (await js(`JSON.stringify(JSON.parse(localStorage.getItem('mmf-v1')).karty)`)) === cardsBeforeOff)
-  await js(`document.getElementById('menu').querySelector('.close').click(); 1`)
-  await wait(300)
+  await closeMenu()
 
   // ---------------------------------------------------------------------------------------------
   // A user save from v3 (about 400 cards) must load without a loss
@@ -1529,7 +1726,7 @@ try {
   await key('Escape')
   await waitFor(`!document.getElementById('card')`, 4000)
   await js(`window.confirm = (text) => { window.__reloadQuestion = text; return true }`)
-  await openMenu()
+  await openMenuPage('settings')
   await js(`document.getElementById('reload-words').click(); 1`)
   check('reload words: asks first and says that progress is reset', await waitFor(`/reset/.test(String(window.__reloadQuestion || ''))`, 4000), String(await js(`window.__reloadQuestion`)))
   check('reload words: says how many words were loaded', await waitFor(`/Loaded \\d+ words/.test(document.getElementById('toast').textContent)`, 10000), await toastText())
@@ -1603,107 +1800,307 @@ try {
   await key('Escape')
 
   // ---------------------------------------------------------------------------------------------
-  // T13: words from a Google Sheet (the fake sheet above, the real Google is never asked)
+  // T16: the Google Sheet "Fiszki" as the word database, through the real script logic on a fake sheet.
+  // T17: photos on cards.
   // ---------------------------------------------------------------------------------------------
-  const SHEET_ID = '1FakeSheetForTests0123456789abcdefghijklmnop'
-  const SHEET_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit?usp=sharing`
-  const basicWord = builtIn.slowa.map((w) => ({ ...w, talia: builtIn.nazwa })).find((w) => isBasic(w) && w.id === w.w)
-  const lockedWord = studied.slice(2100).find((w) => w.id === w.w)
-  const csvRow = (cells) => cells.map((c) => `"${c.replaceAll('"', '""')}"`).join(',')
-  const sheetCsv = (rows) => [csvRow(['english', 'polish', 'sentence', 'sentence pl']), ...rows.map(csvRow)].join('\n')
-  const sheetRow = ['hiccup', 'czkawka', 'I have hiccups after lunch.', 'Mam czkawkę po obiedzie.']
-  const firstRows = [sheetRow, [basicWord.w, 'z arkusza', '', ''], [lockedWord.w, 'z arkusza', '', ''], ['vague', '', '', '']]
-  const sheetText = () => js(`document.getElementById('sheet-section').innerText`)
-  const wordIn = (lib, id) => lib.slowa.find((w) => w.id === id)
-  fakeSheet = { type: 'text/csv; charset=utf-8', body: sheetCsv(firstRows) }
-  await cdp('Fetch.enable', { patterns: [{ urlPattern: 'https://docs.google.com/*' }] })
+  await cdp('Fetch.enable', { patterns: [{ urlPattern: 'https://script.google.com/*' }] })
+  const HEADER = ['english', 'polish', 'sentence', 'sentence pl', 'image', 'id']
+  const SCRIPT_ID = 'AKfycbFakeScriptForTests0123456789abcdefghij'
+  const SCRIPT_KEY = `${'k'.repeat(16)}0123456789abcdef0123456789abcdef`
+  const CONNECT = `https://magic-lewko.github.io/magic-mini-fiszki/#/connect?s=${SCRIPT_ID}&k=${SCRIPT_KEY}`
+  const SHEET_URL = 'https://docs.google.com/spreadsheets/d/1FakeSheetForTests0123456789abcdefghijklmnop/edit'
+  const PNG_PATH = join(ROOT, 'src', 'public', 'icon-192.png')
+  const PNG = readFileSync(PNG_PATH).toString('base64')
+  const WEB_PHOTO = 'https://upload.wikimedia.org/test/hiccup.png'
+  const builtWord = studied.find((w) => !w.znaczenia && /^[a-z]{5,}$/.test(w.id) && !w.zdanie?.includes('|'))
+  const sheet = fakeServices({
+    key: SCRIPT_KEY,
+    sheetUrl: SHEET_URL,
+    folder: 'folder-photos-test',
+    values: [HEADER, ['hiccup', 'czkawka', 'I have hiccups after lunch.', 'Mam czkawkę po obiedzie.', '', ''], [builtWord.w, 'z arkusza', '', '', '', '']],
+    web: { [WEB_PHOTO]: { type: 'image/png', data: PNG } },
+  })
+  fakeSheet = sheet
+  const rows = () => sheet.grid.slice(1).map((r) => HEADER.map((_, i) => String(r[i] ?? '')))
+  const rowOf = (english) => rows().find((r) => r[0] === english)
+  const until = async (test, ms = 10000) => {
+    const end = Date.now() + ms
+    while (Date.now() < end) {
+      if (await test()) return true
+      await wait(100)
+    }
+    return false
+  }
+  const fill = (id, value) => js(`(() => { const f = document.getElementById(${JSON.stringify(id)}); f.value = ${JSON.stringify(value)}; f.dispatchEvent(new Event('input')) })(); 1`)
+  const wordIn = async (id) => (await library()).slowa.find((w) => w.id === id)
+  const sheetText = () => js(`document.getElementById('sheet-section')?.innerText || ''`)
+  const syncNow = async () => {
+    await openMenuPage('sheet')
+    await waitFor(`!document.getElementById('sheet-sync').disabled`, 8000)
+    // The answer of the script is the sign the sync ran; the button is enabled again when it ends.
+    const before = scriptRequests.length
+    await js(`document.getElementById('sheet-sync').click(); 1`)
+    await until(() => scriptRequests.length > before, 8000)
+    await waitFor(`!document.getElementById('sheet-sync').disabled`, 8000)
+    await wait(150)
+  }
+  const toastIs = (pattern, ms = 4000) => waitFor(`${pattern}.test(document.getElementById('toast').textContent)`, ms)
+  const addWord = async (en, pl) => {
+    await openMenuPage('add')
+    await fill('new-word-en', en)
+    await fill('new-word-pl', pl)
+    await tap('#new-word-add')
+    return waitFor(`document.getElementById('toast').textContent === ${JSON.stringify(`Added "${en}".`)}`, 5000)
+  }
+  const openWord = async (id, removed = false) => {
+    await openMenuPage('words')
+    await js(`document.getElementById(${JSON.stringify(removed ? 'words-removed' : 'words-in-study')}).click(); 1`)
+    await fill('search', id)
+    await waitFor(`!!document.querySelector('#word-list .word-row[data-word=${JSON.stringify(id)}]')`, 4000)
+    await tap(`#word-list .word-row[data-word="${id}"]`)
+    const open = await waitFor(`!!document.getElementById('word-actions')`, 3000)
+    // The panel slides in, and a tap during the slide would miss its buttons.
+    await menuSettled()
+    return open
+  }
+  const confirmAll = () => js(`window.confirm = (text) => { window.__question = text; return true }; 1`)
+
   await setSave({ karty: {}, pominiete: {} })
-  if (await js(`!!document.getElementById('card')`)) await key('Escape')
-  await waitFor(`!!document.getElementById('play-reviews')`, 5000)
-  await openMenu()
-  check('T13: the menu has the Google Sheet section with a link field', await js(`!!document.getElementById('sheet-link') && document.getElementById('sheet-connect').disabled`))
-  await js(`document.getElementById('sheet-section').scrollIntoView({ block: 'start' }); 1`)
-  await js(`(() => { const f = document.getElementById('sheet-link'); f.value = 'not a link'; f.dispatchEvent(new Event('input', { bubbles: true })) })(); 1`)
+  await confirmAll()
+  await key('Escape')
+  check('T16 AC6: a word added before connecting goes to the deck "My words"', (await addWord('snollygoster', 'cwaniak')) && (await wordIn('snollygoster'))?.talia === 'My words', JSON.stringify(await wordIn('snollygoster')))
+  check('T16: without a sheet nothing is sent', scriptRequests.length === 0, String(scriptRequests.length))
+
+  // AC1: the link from the sheet menu, pasted in Menu > Google Sheet.
+  await openMenuPage('sheet')
+  check('T16 AC1: the Google Sheet page has a field for the link and a disabled Connect', await js(`!!document.getElementById('sheet-link') && document.getElementById('sheet-connect').disabled`))
+  await fill('sheet-link', 'not a link')
   await waitFor(`!document.getElementById('sheet-connect').disabled`)
   await js(`document.getElementById('sheet-connect').click(); 1`)
-  check('T13: a text that is not a sheet link gets a clear message', await waitFor(`/not a Google Sheets link/.test(document.getElementById('sheet-error')?.textContent || '')`, 3000), await sheetText())
-  await js(`(() => { const f = document.getElementById('sheet-link'); f.value = ${JSON.stringify(SHEET_URL)}; f.dispatchEvent(new Event('input', { bubbles: true })) })(); 1`)
-  await waitFor(`!document.getElementById('sheet-connect').disabled`)
+  check('T16: a text that is not the link gets a clear message', await waitFor(`/not the link from the sheet/.test(document.getElementById('sheet-error')?.textContent || '')`, 3000), await sheetText())
+  await fill('sheet-link', SHEET_URL)
   await js(`document.getElementById('sheet-connect').click(); 1`)
-  check('T13 AC1: connecting reads the sheet and says how many new words came', await waitFor(`document.getElementById('toast').textContent === '1 new word from Google Sheet'`, 6000), await toastText())
+  check('T16: the old link to the sheet itself (T13) says where to get the new one', await waitFor(`/link to the sheet itself/.test(document.getElementById('sheet-error')?.textContent || '')`, 3000), await sheetText())
+  await fill('sheet-link', CONNECT)
+  await js(`document.getElementById('sheet-connect').click(); 1`)
+  check('T16 AC1: connecting says how many new words came', await waitFor(`document.getElementById('toast').textContent === '1 new word from Google Sheet'`, 8000), await toastText())
   await waitFor(`!!document.getElementById('sheet-words')`, 3000)
   const connected = await sheetText()
-  check('T13 AC1: the section counts every word of the sheet (also the ones already in another deck) and shows the time of the sync', /Words from the sheet\s+3/.test(connected) && /Synced today at \d\d:\d\d/.test(connected) && /1 new/.test(connected), connected.replace(/\n+/g, ' | '))
-  check('T13: a row without a translation is shown with its row number', /Row 5: no translation/.test(connected), connected.replace(/\n+/g, ' | '))
-  check('T13: the app asks for the CSV of the sheet, never for the sheet page', sheetRequests.length === 1 && sheetRequests.every((u) => u === `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1`), sheetRequests.join(' | '))
-  const sheetSave = (await saved()).ustawienia
-  check('T13: the link and the sync are saved in the settings, SAVE_VERSION stays 1', sheetSave.arkusz === `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit` && sheetSave.arkuszSynchro?.nowe === 1 && (await saved()).wersja === 1, JSON.stringify(sheetSave))
-  await screenshot('sheet-connected')
-  const s1 = await library()
-  check('T13: a new sheet word goes to the sheet deck with its sentences', JSON.stringify(wordIn(s1, 'hiccup')) === JSON.stringify({ id: 'hiccup', w: 'hiccup', pl: sheetRow[1], zdanie: sheetRow[2], zdaniePl: sheetRow[3], talia: 'Google Sheet' }) && s1.talie.some((d) => d.nazwa === 'Google Sheet'), JSON.stringify(wordIn(s1, 'hiccup')))
-  const basicBefore = builtIn.slowa.find((w) => w.id === basicWord.id)
+  check('T16 AC1: the page counts the words in the sheet and shows the sync time', /Words in the sheet\s+3/.test(connected) && /Synced today at \d\d:\d\d/.test(connected), connected.replace(/\n+/g, ' | '))
+  await screenshot('t16-connected')
+  check('T16 AC6: your own word went to the sheet once, with its id', rows().filter((r) => r[0] === 'snollygoster').length === 1 && rowOf('snollygoster')[5] === 'snollygoster', JSON.stringify(rows()))
+  check('T16: the script filled the empty ids with the English word', rowOf('hiccup')[5] === 'hiccup' && rowOf(builtWord.w)[5] === builtWord.id, JSON.stringify(rows()))
+  const settings = (await saved()).ustawienia
+  check('T16: the link and the sheet address are saved, SAVE_VERSION stays 1', settings.arkuszLink === CONNECT && settings.arkuszAdres === SHEET_URL && (await saved()).wersja === 1, JSON.stringify(settings))
   check(
-    'T13 AC4: a word already in the built-in deck keeps its content and only gets the sheet mark',
-    wordIn(s1, basicWord.id).zArkusza === true && wordIn(s1, basicWord.id).pl === basicBefore.pl && wordIn(s1, basicWord.id).talia === builtIn.nazwa && wordIn(s1, lockedWord.id).zArkusza === true,
-    JSON.stringify(wordIn(s1, basicWord.id)),
+    'T16: every request is a POST to the script address, the key only in the body',
+    scriptRequests.length > 0 && scriptRequests.every((r) => r.method === 'POST' && r.url === `https://script.google.com/macros/s/${SCRIPT_ID}/exec` && !r.url.includes(SCRIPT_KEY) && r.body.key === SCRIPT_KEY),
+    JSON.stringify(scriptRequests.map((r) => `${r.method} ${r.url}`)),
   )
-  await js(`document.getElementById('menu').querySelector('.close').click(); 1`)
-  await wait(300)
-  await play()
-  const askedOrder = []
-  for (let i = 0; i < 3; i++) {
-    await waitForFreshCard()
-    askedOrder.push(await cardWord())
-    await revealAndGrade('right')
-  }
-  check('T13 AC2: the next round starts with the words from the sheet, also an A1 word and a word of a later season', JSON.stringify(askedOrder) === JSON.stringify([basicWord.w, lockedWord.w, 'hiccup']), askedOrder.join(', '))
-  const sheetCard = JSON.stringify((await saved()).karty.hiccup)
-  check('T13: grading a sheet word saves its progress', !!(await saved()).karty.hiccup, sheetCard)
+  const hiccup1 = await wordIn('hiccup')
+  const built1 = await wordIn(builtWord.id)
+  check('T16 AC2: a new row is a word of the deck "Google Sheet" with its sentences', hiccup1?.talia === 'Google Sheet' && hiccup1.wArkuszu === true && hiccup1.zdanie === 'I have hiccups after lunch.', JSON.stringify(hiccup1))
+  check('T16: a row of a built-in word keeps its content and only brings it into study', built1?.zArkusza === true && built1.pl === builtWord.pl && built1.talia === builtWord.talia, JSON.stringify(built1))
+  // Connecting again (a new link, or the same one) sends your words again, and the sheet keeps one row of each.
+  await js(`document.getElementById('sheet-disconnect').click(); 1`)
+  await waitFor(`!!document.getElementById('sheet-link')`, 3000)
+  await fill('sheet-link', CONNECT)
+  await js(`document.getElementById('sheet-connect').click(); 1`)
+  await waitFor(`/Synced today/.test(document.getElementById('sheet-synced')?.textContent || '')`, 8000)
+  check('T16 AC6: connecting again makes no copies in the sheet', rows().length === 3 && rows().filter((r) => r[0] === 'snollygoster').length === 1, JSON.stringify(rows()))
 
-  // AC3: the app reads the sheet by itself when it opens.
-  fakeSheet = { type: 'text/csv; charset=utf-8', body: sheetCsv([...firstRows, ['wanderlust', 'żądza podróży', 'Her wanderlust took her to Peru.', 'Żądza podróży zaniosła ją do Peru.']]) }
+  // AC2: Claude adds a row (with an empty id), and opening the app brings it.
+  sheet.grid.push(['wanderlust', 'żądza podróży', 'Her wanderlust took her to Peru.', 'Żądza podróży zaniosła ją do Peru.', '', ''])
   await js(`window.__old = 1`)
   await cdp('Page.reload', {})
   await waitFor(`!window.__old && document.documentElement.dataset.ready === '1'`, 15000)
-  check('T13 AC3: opening the app brings the new row without pressing anything', await waitFor(`document.getElementById('toast').textContent === '1 new word from Google Sheet'`, 8000), await toastText())
-  check('T13 AC3: the new word is in the library', !!wordIn(await library(), 'wanderlust'))
+  check('T16 AC2: opening the app brings the new row without pressing anything', await waitFor(`document.getElementById('toast').textContent === '1 new word from Google Sheet'`, 10000), await toastText())
+  check('T16 AC2: the row got its id', await until(() => rowOf('wanderlust')?.[5] === 'wanderlust'), JSON.stringify(rowOf('wanderlust')))
+  await confirmAll()
+  await key('Escape')
+  // Coming back to the app (after the gap between quiet syncs) brings a new row too.
+  sheet.grid.push(['serendipity', 'szczęśliwy traf', '', '', '', ''])
+  await wait(5300)
+  await js(`document.dispatchEvent(new Event('visibilitychange')); 1`)
+  check('T16 AC2: coming back to the app brings the new row', await until(async () => !!(await wordIn('serendipity')), 8000), await toastText())
 
-  // AC4: a row deleted from the sheet leaves the word and its progress, a changed row updates the word.
-  fakeSheet = { type: 'text/csv; charset=utf-8', body: sheetCsv([['wanderlust', 'żądza podróży, włóczęgostwo', '', '']]) }
+  // AC7: a changed row changes the word.
+  sheet.grid.find((r) => r[0] === 'wanderlust')[1] = 'żądza podróży, włóczęgostwo'
+  await syncNow()
+  check('T16 AC7: "Sync now" brings the changed translation', (await toastIs('/^Updated 1 word from Google Sheet$/')) && (await wordIn('wanderlust'))?.pl === 'żądza podróży, włóczęgostwo', `${(await wordIn('wanderlust'))?.pl} / ${await toastText()}`)
+
+  // AC3: a deleted row takes the word out, and the word comes back with its progress when the row is back.
+  check('T16 AC3: "Already know" gives the sheet word progress', (await openWord('hiccup')) && (await clickByText('#word-actions', 'Already know'), await waitFor(`!!JSON.parse(localStorage.getItem('mmf-v1')).karty.hiccup`, 3000)))
+  const hiccupCard = JSON.stringify((await saved()).karty.hiccup)
+  sheet.grid.splice(sheet.grid.findIndex((r) => r[0] === 'hiccup'), 1)
+  sheet.grid.splice(sheet.grid.findIndex((r) => r[0] === builtWord.w), 1)
+  await syncNow()
+  check('T16 AC3: the deleted rows are gone from the app, with a message', (await toastIs('/2 words removed with the sheet rows/')) && !(await wordIn('hiccup')), await toastText())
+  const built2 = await wordIn(builtWord.id)
+  check('T16 AC3: a built-in word goes back to its normal place', !!built2 && !built2.zArkusza && !built2.wArkuszu, JSON.stringify(built2))
+  check('T16 AC3: progress of the removed word stays in the save', JSON.stringify((await saved()).karty.hiccup) === hiccupCard)
+  await openMenuPage('words')
+  await fill('search', 'hiccup')
+  check('T16 AC3: the word is not in the word list', await waitFor(`!document.querySelector('#word-list .word-row[data-word="hiccup"]')`, 3000))
+  await screenshot('t16-removed-by-sheet')
+  sheet.grid.push(['hiccup', 'czkawka', '', '', '', ''])
+  await syncNow()
+  check('T16 AC3: the row typed again brings the word back with its progress', !!(await wordIn('hiccup')) && JSON.stringify((await saved()).karty.hiccup) === hiccupCard && rowOf('hiccup')[5] === 'hiccup', JSON.stringify(await wordIn('hiccup')))
+  check('T16 AC3: the word is not new again (no "Already know")', (await openWord('hiccup')) && !(await js(`[...document.querySelectorAll('#word-actions button')].some((b) => b.textContent === 'Already know')`)))
+  await js(`document.querySelector('.actions-backdrop')?.click(); 1`)
+
+  // AC4: "Add word" adds a row, "Remove" deletes it, "Restore" brings both back.
+  check('T16 AC4: "Add word" works when connected', await addWord('flummox', 'zbić z tropu'))
+  check('T16 AC4: the word appears in the sheet', await until(() => rowOf('flummox')?.[5] === 'flummox'), JSON.stringify(rows()))
+  check('T16 AC4: the word list marks it as a sheet word', (await openWord('flummox')) && /Remove \(also from the sheet\)/.test(await js(`document.getElementById('remove-word').textContent`)))
+  await screenshot('t16-word-actions')
+  await tap('#remove-word')
+  check('T16 AC4: "Remove" deletes the row from the sheet', await until(() => !rowOf('flummox')), JSON.stringify(rows()))
+  check('T16 AC4: the word stays in "Removed"', !!(await wordIn('flummox')) && !!(await saved()).pominiete.flummox)
+  check('T16 AC4: "Restore" is there for the removed word', await openWord('flummox', true))
+  await tap('#restore-word')
+  check('T16 AC4: "Restore" puts the row back in the sheet', await until(() => rowOf('flummox')?.[5] === 'flummox'), JSON.stringify(rows()))
+  await syncNow()
+  check('T16 AC4: after the next sync the restored word is in study', !!(await wordIn('flummox')) && !(await saved()).pominiete.flummox)
+  // A built-in A1 word Claude put in the sheet: Remove and Restore work on its row too, and it is studied again.
+  const basic = builtIn.slowa.find((w) => isBasic({ ...w, talia: builtIn.nazwa }) && w.id === w.w && /^[a-z]{4,}$/.test(w.id) && !w.znaczenia)
+  sheet.grid.push([basic.w, 'z arkusza', '', '', '', ''])
+  await syncNow()
+  check('T16 AC4: a built-in A1 word from the sheet is in study', (await wordIn(basic.id))?.zArkusza === true, JSON.stringify(await wordIn(basic.id)))
+  await openWord(basic.id)
+  await tap('#remove-word')
+  check('T16 AC4: "Remove" deletes the row of a built-in word', await until(() => !rowOf(basic.w)), JSON.stringify(rows()))
+  await syncNow()
+  check('T16 AC4: "Restore" is there for it', await openWord(basic.id, true))
+  await tap('#restore-word')
+  check('T16 AC4: "Restore" puts the row of a built-in word back', await until(() => rowOf(basic.w)?.[5] === basic.id), JSON.stringify(rows()))
+  await syncNow()
+  check('T16 AC4: the restored built-in word is studied again', (await wordIn(basic.id))?.zArkusza === true && !(await saved()).pominiete[basic.id], JSON.stringify(await wordIn(basic.id)))
+
+  // AC5: without internet the change waits in the queue and goes when the internet is back.
+  fakeSheet = null
+  check('T16 AC5: adding works without internet', await addWord('brouhaha', 'zamieszanie'))
+  check('T16 AC5: "Remove" works without internet', (await openWord('snollygoster')) && (await tap('#remove-word'), await waitFor(`!!JSON.parse(localStorage.getItem('mmf-v1')).pominiete.snollygoster`, 3000)))
+  await openMenuPage('sheet')
+  check('T16 AC5: the page says the changes wait', await waitFor(`/2 changes wait/.test(document.getElementById('sheet-waiting')?.textContent || '')`, 6000), await sheetText())
+  await screenshot('t16-offline-waiting')
+  check('T16 AC5: nothing reached the sheet', !rowOf('brouhaha') && !!rowOf('snollygoster'))
+  // The phone closes the app before the internet is back: the changes wait in IndexedDB.
+  await js(`window.__old = 1`)
+  await cdp('Page.reload', {})
+  await waitFor(`!window.__old && document.documentElement.dataset.ready === '1'`, 15000)
+  await confirmAll()
   if (await js(`!!document.getElementById('card')`)) await key('Escape')
-  await openMenu()
-  await js(`document.getElementById('sheet-section').scrollIntoView({ block: 'start' }); 1`)
-  await js(`document.getElementById('sheet-sync').click(); 1`)
-  check('T13 AC4: "Sync now" reports the changed word', await waitFor(`document.getElementById('toast').textContent === 'Updated 1 word from Google Sheet'`, 6000), await toastText())
-  const s2 = await library()
-  check('T13 AC4: a word deleted from the sheet stays with its progress', !!wordIn(s2, 'hiccup') && JSON.stringify((await saved()).karty.hiccup) === sheetCard)
-  check('T13 AC4: a changed row updates the translation and keeps the sentence', wordIn(s2, 'wanderlust').pl === 'żądza podróży, włóczęgostwo' && wordIn(s2, 'wanderlust').zdanie === 'Her wanderlust took her to Peru.', JSON.stringify(wordIn(s2, 'wanderlust')))
+  await openMenuPage('sheet')
+  check('T16 AC5: after the app opens again the changes still wait', await waitFor(`/2 changes wait/.test(document.getElementById('sheet-waiting')?.textContent || '')`, 6000), await sheetText())
+  fakeSheet = sheet
+  await js(`window.dispatchEvent(new Event('online')); 1`)
+  check('T16 AC5: back online, the changes go to the sheet by themselves', await until(() => rowOf('brouhaha')?.[5] === 'brouhaha' && !rowOf('snollygoster'), 15000), JSON.stringify(rows()))
+  check('T16 AC5: the queue is empty', await waitFor(`!document.getElementById('sheet-waiting')`, 6000), await sheetText())
 
-  // AC5: a sheet that is not shared, and no internet.
-  const syncBefore = (await saved()).ustawienia.arkuszSynchro
-  const countBefore = s2.slowa.length
-  fakeSheet = { status: 200, type: 'text/html; charset=utf-8', body: '<html><title>Sign in</title></html>' }
-  await js(`document.getElementById('sheet-sync').click(); 1`)
-  check('T13 AC5: a sheet that is not shared gets the message how to share it', await waitFor(`/Anyone with the link/.test(document.getElementById('sheet-error')?.textContent || '')`, 6000), await sheetText())
-  await screenshot('sheet-not-shared')
+  // More than 10 words gone at once: the app asks first, and "Cancel" puts the rows back.
+  const bulk = Array.from({ length: 11 }, (_, i) => `bulkword${i}`)
+  sheet.grid.push(...bulk.map((w) => [w, `masowe ${w}`, '', '', '', '']))
+  await syncNow()
+  check('T16: eleven rows came', await toastIs('/11 new words from Google Sheet/'), await toastText())
+  const withoutBulk = sheet.grid.filter((r) => !bulk.includes(r[0]))
+  sheet.grid.splice(0, sheet.grid.length, ...withoutBulk)
+  await js(`window.confirm = (text) => { window.__question = text; return false }; 1`)
+  await syncNow()
+  check('T16: eleven rows gone at once - the app asks first', /no longer has 11 of your words/.test(String(await js(`window.__question`))), String(await js(`window.__question`)))
+  check('T16: "Cancel" keeps the words and puts the rows back', !!(await wordIn('bulkword0')) && (await until(() => bulk.every((w) => rowOf(w)), 10000)), JSON.stringify(rows().map((r) => r[0])))
+  sheet.grid.splice(0, sheet.grid.length, ...sheet.grid.filter((r) => !bulk.includes(r[0])))
+  await confirmAll()
+  await syncNow()
+  check('T16: after "OK" the words leave the app', (await toastIs('/11 words removed/')) && !(await wordIn('bulkword0')), await toastText())
+
+  // T17 AC1, AC2: a photo from the phone goes to the Drive folder and its link to the sheet.
+  await openWord('wanderlust')
+  await fileToInput('#photo-file', PNG_PATH)
+  check('T17 AC1: "Add photo" saves the photo', await waitFor(`document.getElementById('toast').textContent === 'Photo added to "wanderlust".'`, 6000), await toastText())
+  check('T17 AC2: the photo link is in the image column', await until(() => /^https:\/\/drive\.google\.com\/file\/d\/[\w-]+\/view$/.test(rowOf('wanderlust')?.[4] || ''), 10000), JSON.stringify(rowOf('wanderlust')))
+  const saved1 = [...sheet.driveFiles.values()].find((f) => f.name === 'wanderlust.jpg')
+  check('T17 AC2: the file is in the folder "Fiszki zdjęcia" on Drive, a small JPEG', saved1?.parents?.[0] === 'folder-photos-test' && saved1.type === 'image/jpeg' && saved1.size < 200000, JSON.stringify({ name: saved1?.name, parents: saved1?.parents, size: saved1?.size }))
+  const photoRecord = (id) => js(`new Promise((ok) => { const r = indexedDB.open('mmf'); r.onsuccess = () => { const g = r.result.transaction('dane').objectStore('dane').get('zdjecie:' + ${JSON.stringify(id)}); g.onsuccess = () => { ok(g.result ? { link: g.result.link, kind: g.result.dane.slice(0, 15) } : null); r.result.close() } } })`)
+  // The panel still shows the word from before the photo was sent: "Remove photo" there clears the cell all the same.
+  await waitFor(`!document.getElementById('sheet-sync')?.disabled`, 8000)
+  await until(async () => !!(await photoRecord('wanderlust'))?.link, 8000)
+  check('T17 AC5: the open panel has "Remove photo" right after adding', await js(`[...document.querySelectorAll('#word-actions button')].some((b) => b.textContent === 'Remove photo')`))
+  await clickByText('#word-actions', 'Remove photo')
+  check('T17 AC5: "Remove photo" right after adding clears the cell', await until(() => rowOf('wanderlust')?.[4] === '', 10000), JSON.stringify(rowOf('wanderlust')))
+  await syncNow()
+  check('T17 AC5: and the photo does not come back', (await photoRecord('wanderlust')) === null && !(await wordIn('wanderlust'))?.zdjecie, JSON.stringify(await photoRecord('wanderlust')))
+  await openWord('wanderlust')
+  await fileToInput('#photo-file', PNG_PATH)
+  check('T17 AC1: a photo can be added again', await until(() => /^https:\/\/drive\.google\.com\/file\/d\/[\w-]+\/view$/.test(rowOf('wanderlust')?.[4] || ''), 10000), JSON.stringify(rowOf('wanderlust')))
+  // AC3: a web link (put by Claude) comes to the phone through the script; a Drive file outside the folder does not.
+  sheet.grid.find((r) => r[0] === 'hiccup')[4] = WEB_PHOTO
+  sheet.driveFiles.set('file-outside-folder', { parents: ['other-folder'], name: 'x.png', type: 'image/png', data: PNG, size: 100 })
+  sheet.grid.find((r) => r[0] === 'brouhaha')[4] = 'https://drive.google.com/file/d/file-outside-folder/view'
+  await syncNow()
+  check('T17 AC3: a web link in the image column is downloaded to the phone', await waitFor(`new Promise((ok) => { const r = indexedDB.open('mmf'); r.onsuccess = () => { const g = r.result.transaction('dane').objectStore('dane').get('zdjecie:hiccup'); g.onsuccess = () => { ok(g.result?.link === ${JSON.stringify(WEB_PHOTO)}); r.result.close() } } })`, 8000), JSON.stringify(await photoRecord('hiccup')))
+  check('T17 AC3: a Drive file outside the folder is reported, not shown', await waitFor(`/Photo of "brouhaha": .*Fiszki zdjęcia/.test(document.getElementById('sheet-row-errors')?.textContent || '')`, 8000), await sheetText())
+  check('T17: the photo sent from the phone is not downloaded again', (await photoRecord('wanderlust'))?.link === rowOf('wanderlust')[4], JSON.stringify(await photoRecord('wanderlust')))
+
+  // The photo on the card, after revealing, and offline after an app update (the service worker cache cleared).
+  const photoCard = async () => {
+    await waitFor(`document.querySelector('#card .word')?.textContent === 'wanderlust'`, 8000)
+    await waitForFreshCard()
+    const before = await js(`(() => { const p = document.getElementById('card-photo'); return p ? getComputedStyle(p.closest('.reveal')).opacity : 'none' })()`)
+    await key(' ')
+    // The answer fades in, so the photo counts as shown when the fade ends.
+    await waitFor(`document.getElementById('card').classList.contains('revealed') && !!document.getElementById('card-photo')?.complete && document.getElementById('card-photo').naturalWidth > 0 && getComputedStyle(document.getElementById('card-photo').closest('.reveal')).opacity === '1'`, 6000)
+    const shown = await js(`(() => { const p = document.getElementById('card-photo'); if (!p) return null; const r = p.getBoundingClientRect(); return { src: p.src.slice(0, 15), w: Math.round(r.width), h: Math.round(r.height), opacity: getComputedStyle(p.closest('.reveal')).opacity } })()`)
+    return { before, shown }
+  }
+  await setSave({ karty: { wanderlust: [savedCard({ due: inMinutes(-60) })] }, pominiete: Object.fromEntries([...builtIn.slowa.map((w) => w.id), 'hiccup', 'snollygoster', 'flummox', 'brouhaha', 'serendipity'].map((id) => [id, yesterdayDate])), ustawienia: { arkuszLink: CONNECT } })
+  const online = await photoCard()
+  check('T17 AC1: the photo is hidden before revealing and shows above the answer after it', online.before === '0' && online.shown?.src === 'data:image/jpeg' && online.shown.w > 40 && online.shown.opacity === '1', JSON.stringify(online))
+  await screenshot('t17-card-photo')
   fakeSheet = null
-  await cdp('Network.enable', {})
-  await cdp('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
-  await waitFor(`!navigator.onLine`, 3000)
-  await js(`document.getElementById('sheet-sync').click(); 1`)
-  check('T13 AC5: without internet "Sync now" says so', await waitFor(`/No internet/.test(document.getElementById('sheet-error')?.textContent || '')`, 6000), await sheetText())
-  check('T13 AC5: a failed sync changes no words and keeps the last sync time', (await library()).slowa.length === countBefore && JSON.stringify((await saved()).ustawienia.arkuszSynchro) === JSON.stringify(syncBefore))
-  await screenshot('sheet-offline')
-  await cdp('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
-  await waitFor(`navigator.onLine`, 3000)
+  await js(`caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).then(() => 1)`)
+  await js(`window.__old = 1`)
+  await cdp('Page.reload', {})
+  await waitFor(`!window.__old && document.documentElement.dataset.ready === '1'`, 15000)
+  const offline = await photoCard()
+  check('T17 AC4: without internet, after the app cache is cleared, the photo is still on the card', offline.shown?.src === 'data:image/jpeg', JSON.stringify(offline))
+  await key('Escape')
+  await waitFor(`!document.getElementById('card')`, 4000)
 
-  // Disconnecting forgets only the link.
-  await js(`window.confirm = (text) => { window.__sheetQuestion = text; return true }`)
-  await js(`document.getElementById('sheet-disconnect').click(); 1`)
-  check('T13: "Disconnect" asks, forgets the link and keeps the words', (await waitFor(`!!document.getElementById('sheet-link')`, 3000)) && /stay in the app/.test(await js(`window.__sheetQuestion`)) && (await saved()).ustawienia.arkusz === '' && (await library()).slowa.length === countBefore)
-  await js(`document.getElementById('menu').querySelector('.close').click(); 1`)
+  // AC5: "Remove photo" clears the cell, the file stays on Drive.
+  fakeSheet = sheet
+  await confirmAll()
+  await openWord('wanderlust')
+  check('T17 AC5: the word with a photo has "Remove photo"', await js(`[...document.querySelectorAll('#word-actions button')].some((b) => b.textContent === 'Remove photo')`))
+  await clickByText('#word-actions', 'Remove photo')
+  check('T17 AC5: the image cell is cleared', await until(() => rowOf('wanderlust')?.[4] === '', 10000), JSON.stringify(rowOf('wanderlust')))
+  check('T17 AC5: the file stays on Drive', [...sheet.driveFiles.values()].some((f) => f.name === 'wanderlust.jpg'))
+  check('T17 AC5: the photo leaves the phone', (await photoRecord('wanderlust')) === null)
+  await closeMenu()
+
+  // The link from the sheet opened in a browser (not the Home Screen app) does not connect; it says where to paste it.
+  await js(`window.__old = 1`)
+  await cdp('Page.navigate', { url: `${APP_URL}#/connect?s=${SCRIPT_ID}&k=${'z'.repeat(40)}` })
+  await waitFor(`!window.__old && document.documentElement.dataset.ready === '1'`, 15000)
+  check('T16: the link opened in a browser shows where to paste it and does not connect', await waitFor(`!!document.getElementById('connect-copy')`, 6000) && (await saved()).ustawienia.arkuszLink === CONNECT && !(await js(`location.hash`)), JSON.stringify({ link: (await saved()).ustawienia.arkuszLink === CONNECT, hash: await js(`location.hash`) }))
+  await screenshot('t16-connect-here')
+  await js(`document.querySelector('[aria-label="Google Sheet link"] .close').click(); 1`)
+  await confirmAll()
+  const NEW_KEY = `${'n'.repeat(16)}0123456789abcdef0123456789abcdef`
+  sheet.properties.KEY = NEW_KEY
+  sheet.grid.splice(sheet.grid.findIndex((r) => r[0] === 'hiccup'), 1)
+  await addWord('kerfuffle', 'zamieszanie, zamęt')
+  await syncNow()
+  check('T16: a link that no longer works asks for the new one on the connected page', await waitFor(`/link no longer works/.test(document.getElementById('sheet-error')?.textContent || '') && !!document.getElementById('sheet-link') && !!document.getElementById('sheet-sync')`, 6000), await sheetText())
+  await screenshot('t16-new-link')
+  await fill('sheet-link', `https://magic-lewko.github.io/magic-mini-fiszki/#/connect?s=${SCRIPT_ID}&k=${NEW_KEY}`)
+  await js(`document.getElementById('sheet-connect').click(); 1`)
+  check('T16: with the new link the waiting change reaches the sheet', await until(() => rowOf('kerfuffle')?.[5] === 'kerfuffle', 10000), JSON.stringify(rows()))
+  check('T16: the new link sends nothing again, a row deleted in the sheet stays deleted', !rowOf('hiccup') && rows().filter((r) => r[0] === 'wanderlust').length === 1, JSON.stringify(rows()))
+  check('T16: the new link is saved, the page is back to normal', (await saved()).ustawienia.arkuszLink.endsWith(NEW_KEY) && (await waitFor(`!document.getElementById('sheet-link') && !document.getElementById('sheet-error')`, 6000)), await sheetText())
+  await closeMenu()
+  fakeSheet = null
   await cdp('Fetch.disable', {})
-  fakeSheet = null
 
   check('no JS errors in the console', consoleErrors.length === 0, consoleErrors.join(' | '))
 } catch (error) {

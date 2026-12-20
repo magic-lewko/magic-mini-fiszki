@@ -7,7 +7,7 @@
   import { ui, toast, setMessage } from '../ui.svelte.js'
   import { watchHaptics } from '../haptics.js'
   import { listen } from './listen.js'
-  import { closeTutorialByTap, loadBackup, loadWordsFile, onKey, onPointerDown, onVisibilityChange, openMenu } from '../app.svelte.js'
+  import { addPhoto, closeTutorialByTap, loadBackup, loadWordsFile, onKey, onOnline, onPointerDown, onVisibilityChange, openMenu } from '../app.svelte.js'
   import Card from './Card.svelte'
   import Home from './Home.svelte'
   import NoWords from './NoWords.svelte'
@@ -15,6 +15,7 @@
   import Menu from './Menu.svelte'
   import Guide from './Guide.svelte'
   import AddWords from './AddWords.svelte'
+  import ConnectHere from './ConnectHere.svelte'
   import Tutorial from './Tutorial.svelte'
   import Hud from './Hud.svelte'
   import Win from './Win.svelte'
@@ -67,7 +68,7 @@
 </script>
 
 <svelte:document onkeydown={onKey} onpointerdowncapture={onPointerDown} onvisibilitychange={onVisibilityChange} />
-<svelte:window onerror={(e) => toast(`Error: ${e.message}`, 'error')} onunhandledrejection={(e) => toast(`Error: ${errorText(e.reason)}`, 'error')} />
+<svelte:window ononline={onOnline} onerror={(e) => toast(`Error: ${e.message}`, 'error')} onunhandledrejection={(e) => toast(`Error: ${errorText(e.reason)}`, 'error')} />
 
 <div id="app" class:studying={ui.screen === 'card'} class:at-home={ui.screen === 'home'}>
   <!-- Outside study the top is a thin bar of the season goal with the menu; on the home screen (look A) it is "Today",
@@ -131,6 +132,11 @@
     {#key ui.addWordsNr}<AddWords />{/key}
   {/if}
 </div>
+<!-- T16: the link from the sheet opened in a browser says where to paste it. It comes after the other sheets, so it
+     stands over them. -->
+<div id="connect-here" class="overlay" hidden={!ui.connectHere}>
+  {#if ui.connectHere}<ConnectHere />{/if}
+</div>
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div id="tutorial" class="tutorial" hidden={!ui.tutorial} onpointerdown={closeTutorialByTap}>
   {#if ui.tutorial}<Tutorial />{/if}
@@ -141,3 +147,5 @@
 <div id="toast" class="toast {ui.toast.kind}" role="status" hidden={!ui.toastVisible}>{ui.toast.text}</div>
 <input id="words-file" class="hidden-file" type="file" accept=".json,.txt,application/json,text/plain" {@attach listen('change', pickFile(loadWordsFile))} />
 <input id="backup-file" class="hidden-file" type="file" accept=".json,.txt,application/json,text/plain" {@attach listen('change', pickFile(loadBackup))} />
+<!-- T17: "Add photo" in the word actions of Menu > Words is a label of this field. -->
+<input id="photo-file" class="hidden-file" type="file" accept="image/*" {@attach listen('change', pickFile((file) => ui.wordActions && addPhoto(ui.wordActions, file)))} />

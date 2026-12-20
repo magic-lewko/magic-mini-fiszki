@@ -1,5 +1,5 @@
 <script>
-  // Study settings: segments with numbers, toggles and the habit anchor (D1).
+  // Study settings at the top of the Settings page (T18): segments with numbers, toggles and the habit anchor (D1).
   import * as study from '../study.js'
   import { changeSetting, model, ownAnchor, setAnchor } from '../app.svelte.js'
 
@@ -20,8 +20,7 @@
   <div class="row"><span>{label}</span><button class="toggle" type="button" role="switch" aria-checked={String(s[field])} aria-label={label} onclick={() => changeSetting(field, !s[field])}></button></div>
 {/snippet}
 
-<div class="section">
-  <h3>Settings</h3>
+<div class="settings-page" id="settings-section">
   <!-- Study goes in rounds of 10 with no daily limit (T2), so there is no new words limit, review cap or session
        length here any more. Their saved values stay in the save untouched. -->
   <div class="row"><span>Daily goal (cards)</span></div>

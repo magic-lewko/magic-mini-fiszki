@@ -28,13 +28,16 @@ src/                   # the app, Vite builds dist/ from it (root in vite.config
 ├─ study.js            # study logic: session, daily limits, review cap, catch-up, time thresholds, stats
 ├─ tricky.js           # tricky A2 words that stay in study (A1 and other A2 words of the built-in deck are out)
 ├─ storage.js          # progress in localStorage and the backup, SAVE_VERSION
-├─ database.js         # deck and collision index in IndexedDB
+├─ sheet.js            # the Google Sheet "Fiszki" as the word database: link, protocol, merging rows, the change queue
+├─ database.js         # deck, collision index, sheet change queue and card photos in IndexedDB
 ├─ collisions.js       # index of similar words (interference for new words)
 ├─ words.js            # word import: pasted text, JSON, merging decks
 ├─ grading.js          # grading a card with fuzz, taking cards off a session
 ├─ text.js             # UI texts and helpers (plural, dates, times)
 └─ speech.js, haptics.js     # pronunciation (Web Speech) and vibration on iOS
 lib/fsrs.mjs           # FSRS-6 review algorithm (+ fsrs.test.mjs), shared, Polish names kept
+apps-script/           # the script of the sheet "Fiszki" (plain JS for Apps Script, pure core tested in Node)
+scripts/deploy-script.mjs # creates the sheet with its script (clasp) and deploys the web app
 *.test.mjs             # unit tests in the root, tests.mjs imports all of them
 browser-tests.mjs      # the whole app in headless Chrome through CDP (touch, not clicking in the DOM)
 live-tests.mjs         # the deployed app on GitHub Pages
@@ -58,6 +61,7 @@ npm run test:browser       # build and the whole app in headless Chrome (needs t
 bash deploy.sh             # build and deploy to GitHub Pages, waits until the CDN serves the new version
 npm run test:live          # after deploying: test the app at the public address
 npm run icons              # only when the icons change
+npm run script:deploy      # create (first time) or deploy the sheet script; needs `npx clasp login` once
 ```
 
 ## Rules
@@ -94,6 +98,10 @@ npm run icons              # only when the icons change
 - **Deploy only through `deploy.sh` and only when asked.** The script builds by itself (a build skipped by hand once
   pushed an old version). After deploying run `npm run test:live`.
 - The `main` branch is the source code, `gh-pages` only the built app. Never commit to `gh-pages` by hand.
+- **The sheet script is private.** The script id (`.clasp.json`), the web app id (`apps-script/deployment.local.*`)
+  and the key from the connect link are git-ignored and stay on this computer and the phone. Never print them, commit
+  them or put them on pages. The protocol between `src/sheet.js` and `apps-script/` is a contract: change both sides
+  and their tests together, and keep old apps working (a phone may run an old version for days).
 
 ## Code conventions
 

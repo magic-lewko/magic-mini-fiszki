@@ -143,6 +143,11 @@
   {#if m.zdaniePl}<div class="sentence-pl">{m.zdaniePl}</div>{/if}
 {/snippet}
 
+<!-- T17: the photo of the word, over the answer, only after revealing (it would give the answer away). -->
+{#snippet photo()}
+  {#if c.photo}<img class="card-photo" id="card-photo" src={c.photo} alt="" draggable="false" />{/if}
+{/snippet}
+
 <!-- The meaning asked on the front is marked, the others are there to show the whole word. -->
 {#snippet meaningList()}
   <ol class="meanings" id="meanings">
@@ -198,6 +203,7 @@
     {#if front}<div class="sentence front-sentence" id="front-sentence">{front.before}{#if front.match}<mark>{front.match}</mark>{/if}{front.after}</div>{/if}
     <button class="speaker" type="button" aria-label="Pronunciation" onclick={() => pronounce(word.w)}><Icon name="speaker" /></button>
     <div class="reveal">
+      {@render photo()}
       {#if meanings.length > 1}
         {@render meaningList()}
       {:else}
@@ -208,6 +214,7 @@
   {:else}
     <div class="translation big">{word.pl}</div>
     <div class="reveal">
+      {@render photo()}
       <div class="word">{word.w}</div>
       <div class="pronunciation"><button class="speaker" type="button" aria-label="Pronunciation" onclick={() => pronounce(word.w)}><Icon name="speaker" /></button></div>
       {#if meanings.length > 1}{@render meaningList()}{:else}{@render sentences(meanings[0])}{/if}

@@ -53,6 +53,8 @@ function sampleState() {
     wylaczoneTalie: [],
     dzwieki: false,
     arkusz: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcd/edit#gid=0',
+    arkuszLink: `https://magic-lewko.github.io/magic-mini-fiszki/#/connect?s=AKfycbFakeScriptId0123456789_-abcdefghijklmnop&k=${'k'.repeat(40)}`,
+    arkuszAdres: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcd/edit',
     arkuszSynchro: { czas: '2026-09-15T07:30:00.000Z', nowe: 2 },
   }
   state.ostatniaKopia = '2026-09-10T08:00:00.000Z'
@@ -462,6 +464,8 @@ test('settings outside the allowed values go back to defaults', () => {
     wylaczoneTalie: [],
     dzwieki: true,
     arkusz: '',
+    arkuszLink: '',
+    arkuszAdres: '',
     arkuszSynchro: null,
   })
   assert.deepEqual(result.state.dzis, { data: '', sekundy: 0, dodatkoweNowe: 0, powtorki: 0 })

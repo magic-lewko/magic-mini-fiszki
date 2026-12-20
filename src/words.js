@@ -44,8 +44,12 @@ export function normalizeWord(raw, deck = '') {
   if (meanings.length > 1) word.znaczenia = meanings
   const deckName = text(deck)
   if (deckName) word.talia = deckName
-  // T13: the mark of a word asked for in the Google Sheet stays in a backup too.
+  // T13: the mark of a word asked for in the Google Sheet stays in a backup too. T16: so does the mark of a word the
+  // sheet already had (only such a word disappears when its row is deleted), and the link to its photo (T17).
   if (raw.zArkusza === true) word.zArkusza = true
+  if (raw.wArkuszu === true) word.wArkuszu = true
+  const photo = text(raw.zdjecie)
+  if (photo) word.zdjecie = photo
   return { word }
 }
 

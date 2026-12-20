@@ -18,6 +18,8 @@ const freshCard = () => ({
   result: null,
   transform: '',
   transition: '',
+  // T17: the photo of the word (a data URL), shown after revealing. It loads a moment after the card.
+  photo: '',
   hint: '',
   hintButton: false,
 })
@@ -82,11 +84,26 @@ class ViewState {
   addLabel = $state('Add')
   addError = $state('')
 
-  // T13: the Google Sheet section in the menu.
+  // T13, T16: the Google Sheet page of the menu. `sheetWaiting`: changes not sent yet. `connectHere`: the link from the
+  // sheet was opened in a browser, not in the app from the Home Screen. `sheetNewLink`: the script does not take the
+  // key any more ("Nowy link" in the sheet), so the page asks for the new link.
   sheetLink = $state('')
+  sheetNewLink = $state(false)
   sheetBusy = $state(false)
   sheetError = $state('')
   sheetRowErrors = $state.raw([])
+  sheetWaiting = $state(0)
+  connectHere = $state(false)
+
+  // T18: the page of the menu ('' is the main page: words, sheet, progress, settings, backup, offline, add), the word
+  // whose actions are open in the word list (with `wordHasPhoto` for T17), and the "Add word" form.
+  menuPage = $state('')
+  wordActions = $state.raw(null)
+  wordHasPhoto = $state(false)
+  newWordEn = $state('')
+  newWordPl = $state('')
+  newWordSentence = $state('')
+  newWordError = $state('')
 
   newCard() {
     this.card = freshCard()

@@ -1073,6 +1073,8 @@ test('default settings after the engine rebuild', () => {
     wylaczoneTalie: [],
     dzwieki: true,
     arkusz: '',
+    arkuszLink: '',
+    arkuszAdres: '',
     arkuszSynchro: null,
   })
   assert.deepEqual(s.NEW_PER_DAY_OPTIONS, [5, 8, 10, 15, 20, 30])

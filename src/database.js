@@ -9,6 +9,10 @@ const DATABASE_NAME = 'mmf'
 const STORE = 'dane'
 const LIBRARY_KEY = 'talia'
 const COLLISIONS_KEY = 'kolizje'
+// T16: changes waiting for the sheet. T17: photos of cards, one record per word, so saving the deck never rewrites them
+// and an app update (which clears the service worker cache) keeps them.
+const QUEUE_KEY = 'kolejka'
+const PHOTO_PREFIX = 'zdjecie:'
 export const OPEN_TIMEOUT_MS = 5000
 export const NO_RESPONSE = 'The word database does not respond. Close the app in the app switcher and open it again.'
 
@@ -102,5 +106,49 @@ export async function saveCollisions(key, collisions) {
     return true
   } catch {
     return false
+  }
+}
+
+// The queue of changes for the sheet. Reading never throws: without the queue the app still works, it only has
+// nothing to send.
+export async function loadQueue() {
+  try {
+    const record = await withRetry(() => inTransaction('readonly', (store) => store.get(QUEUE_KEY)))
+    return Array.isArray(record?.zmiany) ? record.zmiany : []
+  } catch {
+    return []
+  }
+}
+
+export function saveQueue(queue) {
+  return withRetry(() => inTransaction('readwrite', (store) => store.put({ zmiany: queue }, QUEUE_KEY)))
+}
+
+// A photo: { link, dane } where `dane` is a data URL of a small JPEG, and `link` is the link from the sheet ('' while
+// the photo waits to be sent). Reading never throws: a card without its photo still works.
+export async function loadPhoto(id) {
+  try {
+    const record = await withRetry(() => inTransaction('readonly', (store) => store.get(PHOTO_PREFIX + id)))
+    return record && typeof record.dane === 'string' ? { link: typeof record.link === 'string' ? record.link : '', dane: record.dane } : null
+  } catch {
+    return null
+  }
+}
+
+export function savePhoto(id, { link, dane }) {
+  return withRetry(() => inTransaction('readwrite', (store) => store.put({ link, dane }, PHOTO_PREFIX + id)))
+}
+
+export function removePhoto(id) {
+  return withRetry(() => inTransaction('readwrite', (store) => store.delete(PHOTO_PREFIX + id)))
+}
+
+// The ids of all saved photos, to clean up photos of words that are gone from the sheet.
+export async function photoIds() {
+  try {
+    const keys = await withRetry(() => inTransaction('readonly', (store) => store.getAllKeys()))
+    return keys.filter((k) => typeof k === 'string' && k.startsWith(PHOTO_PREFIX)).map((k) => k.slice(PHOTO_PREFIX.length))
+  } catch {
+    return []
   }
 }
