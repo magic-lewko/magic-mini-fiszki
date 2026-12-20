@@ -12,9 +12,12 @@
     "start": "node build.mjs && node server.mjs",
     "test": "node --test",
     "test:browser": "node build.mjs && node browser-tests.mjs",
-    "test:live": "node live-tests.mjs"
+    "test:live": "node live-tests.mjs",
+    "script:deploy": "node scripts/deploy-script.mjs",
+    "script:push": "node scripts/deploy-script.mjs --push-only"
   },
   "devDependencies": {
+    "@google/clasp": "3.4.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "svelte": "^5.57.1",
     "vite": "^8.3.1"

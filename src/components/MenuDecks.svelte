@@ -7,8 +7,8 @@
   const list = $derived(study.deckList({ words: model.words, cards: model.state.karty, disabledDecks: model.state.ustawienia.wylaczoneTalie || [] }))
 </script>
 
-<div class="section" id="decks-section">
-  <h3>Decks</h3>
+<div class="decks" id="decks-section">
+  <div class="cap">Decks</div>
   {#if !list.length}<p class="muted">You have no deck yet.</p>{/if}
   {#each list as d}
     <div class="deck-row">

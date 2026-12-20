@@ -128,8 +128,11 @@ export const DEFAULT_SETTINGS = {
   wylaczoneTalie: [],
   // Short sounds for grades, combo and wins (T3). On by default, a switch in the settings.
   dzwieki: true,
-  // T13: the link of the Google Sheet with words ('' = not connected) and the last good sync { czas, nowe }.
+  // T13: the old link of a shared Google Sheet (no longer read). T16: the link to the sheet script ('' = not
+  // connected) and the last good sync { czas, nowe }.
   arkusz: '',
+  arkuszLink: '',
+  arkuszAdres: '',
   arkuszSynchro: null,
 }
 

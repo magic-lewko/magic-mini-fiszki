@@ -12,3 +12,8 @@ talie/**/*.csv
 
 # Claude session state (oh-my-claudecode), local.
 .omc/
+
+# The Apps Script of the sheet "Fiszki" on this computer: the script id and the web app id. Never commit them.
+.clasp.json
+apps-script/deployment.local.json
+apps-script/deployment.local.js

@@ -30,7 +30,7 @@ import {
   withDefaultStreak,
 } from './study.js'
 import { normalizeWord } from './words.js'
-import { sheetAddress, sheetLink } from './sheet.js'
+import { connectLink, isSheetAddress, parseConnectLink } from './sheet.js'
 
 export const KEY = 'mmf-v1'
 export const KEY_PREVIOUS = 'mmf-v1-poprzedni'
@@ -220,11 +220,15 @@ function fixedSettings(s) {
   } else {
     result.wylaczoneTalie = []
   }
-  // T13: the Google Sheet link is kept only in its one clean form, and the last sync only when it is whole.
-  const sheet = typeof s.arkusz === 'string' ? sheetAddress(s.arkusz) : null
-  if (sheet) result.arkusz = sheetLink(sheet)
+  // T16: the link to the sheet script is kept only in its one clean form, and the last sync only when it is whole.
+  // The T13 link to a shared sheet (`arkusz`) no longer works, but it stays, so the sheet page can say what to do.
+  const link = typeof s.arkuszLink === 'string' ? parseConnectLink(s.arkuszLink) : null
+  if (link && !link.old) result.arkuszLink = connectLink(link)
+  if (typeof s.arkusz === 'string' && /^https:\/\/docs\.google\.com\/spreadsheets\/d\/[\w-]{20,}/.test(s.arkusz.trim())) result.arkusz = s.arkusz.trim()
+  // The address of the sheet itself, from the script answer, for "Open sheet".
+  if (result.arkuszLink && typeof s.arkuszAdres === 'string' && isSheetAddress(s.arkuszAdres)) result.arkuszAdres = s.arkuszAdres.trim()
   const sync = s.arkuszSynchro
-  if (result.arkusz && isObject(sync) && typeof sync.czas === 'string' && !Number.isNaN(Date.parse(sync.czas)) && nonNegative(sync.nowe)) {
+  if (result.arkuszLink && isObject(sync) && typeof sync.czas === 'string' && !Number.isNaN(Date.parse(sync.czas)) && nonNegative(sync.nowe)) {
     result.arkuszSynchro = { czas: sync.czas, nowe: sync.nowe }
   }
   return result
@@ -415,9 +419,9 @@ export function mergeStates(current, fromBackup) {
     // Settings stay from this phone. Only the Google Sheet link comes from the backup to a phone without one (a new
     // phone), without the time of its last sync.
     ustawienia:
-      current.ustawienia.arkusz || !fromBackup.ustawienia?.arkusz
+      current.ustawienia.arkuszLink || !fromBackup.ustawienia?.arkuszLink
         ? current.ustawienia
-        : { ...current.ustawienia, arkusz: fromBackup.ustawienia.arkusz, arkuszSynchro: null },
+        : { ...current.ustawienia, arkuszLink: fromBackup.ustawienia.arkuszLink, arkuszSynchro: null },
     ostatniaKopia: current.ostatniaKopia,
     // The one-time due date spread is about this phone, not about the backup file.
     rozproszono: current.rozproszono || 0,

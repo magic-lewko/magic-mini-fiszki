@@ -49,7 +49,7 @@
 
   <div class="home-spacer"></div>
   {#if !hasCards}
-    <p class="muted home-note" id="done-for-now">{p.total === 0 ? 'All decks are off. Turn them on in Menu > Decks.' : doneForNowText(data.laterToday, data.nextAt)}</p>
+    <p class="muted home-note" id="done-for-now">{p.total === 0 ? 'All decks are off. Turn them on in Menu > Settings > Decks.' : doneForNowText(data.laterToday, data.nextAt)}</p>
   {:else if data.catchUp}
     <p class="muted small home-note">Catch-up: due words first, new words come back after them.</p>
   {/if}

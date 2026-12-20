@@ -1,5 +1,5 @@
 <script>
-  // Offline mode state: the service worker, files in the cache, persistent storage and a manual update check.
+  // The Offline page: the service worker, files in the cache, persistent storage and a manual update check.
   import { ui } from '../ui.svelte.js'
   import { checkForUpdate, model, offlineReady } from '../app.svelte.js'
   import Row from './Row.svelte'
@@ -18,8 +18,7 @@
   const persistent = $derived(ui.persistent === null ? 'unknown' : ui.persistent ? 'yes' : 'no')
 </script>
 
-<div class="section" id="offline-section">
-  <h3>Offline</h3>
+<div class="offline-page" id="offline-section">
   {#if view.error}
     <p class="error-text">{view.error}</p>
   {:else if view.status}
