@@ -701,6 +701,8 @@ try {
     `${await cardWord()}, skipped: ${Object.keys((await saved()).pominiete || {}).length}`,
   )
   check('undoing the trash says so', (await toastText()) === 'Skip undone.', await toastText())
+  // The card still jumps in after the undo, so a tap on a moving cross would miss it.
+  await waitFor(`!document.getElementById('card').classList.contains('entering')`, 3000)
   await tap('#card .close')
   check('the cross on the card ends study and shows the home screen', await waitFor(`!document.getElementById('card') && !!document.getElementById('play-reviews')`, 4000), (await stageText()).replace(/\n+/g, ' | '))
   await play()
@@ -1565,6 +1567,62 @@ try {
   const narrowLayout = await gradeLayout()
   check('T5 (320 px): four grade buttons on the screen, icons level and labels centered', gradeButtonsOk(narrowGrades) && gradeLayoutOk(narrowLayout), JSON.stringify({ narrowGrades, narrowLayout }))
   await screenshot('card-320')
+
+  // --- A long text fits the card (components/fit.js) ---
+  // The first word gets a long text straight in IndexedDB, and at the end its own text back.
+  const putFirstWord = (changes) =>
+    js(`new Promise((ok, no) => { const r = indexedDB.open('mmf'); r.onerror = () => no(r.error); r.onsuccess = () => { const store = r.result.transaction('dane', 'readwrite').objectStore('dane'); const g = store.get('talia'); g.onsuccess = () => { Object.assign(g.result.slowa[0], ${JSON.stringify(changes)}); store.put(g.result, 'talia').onsuccess = () => { r.result.close(); ok(1) } } } })`)
+  const { w: firstWord, pl: firstPl, zdanie: firstSentence, zdaniePl: firstSentencePl, znaczenia: firstMeanings = null } = (await library()).slowa[0]
+  const longText = {
+    w: 'how do you pronounce (simple)',
+    pl: 'jak się to wymawia. Pytasz ogólnie o słowo, stały fakt, więc simple. Continuous tylko gdy ktoś wymawia to właśnie teraz',
+    zdanie: "How do you pronounce this word? It's new for me.",
+    zdaniePl: 'Jak się wymawia to słowo? Jest dla mnie nowe.',
+    znaczenia: null,
+  }
+  // The parts of the revealed card that stick out of it or go under the caption in the corner.
+  const cutParts = () =>
+    js(`(() => {
+      const card = document.getElementById('card').getBoundingClientRect()
+      const top = document.getElementById('card-side').getBoundingClientRect().bottom
+      return [...document.querySelectorAll('#card .word, #card .translation, #card .sentence, #card .sentence-pl, #card .speaker')]
+        .map((e) => [e.className, e.getBoundingClientRect()])
+        .filter(([, r]) => r.top < top || r.bottom > card.bottom || r.left < card.left || r.right > card.right)
+        .map(([name, r]) => name + ' ' + Math.round(r.top - card.top) + '-' + Math.round(r.bottom - card.top) + ' of ' + Math.round(card.height))
+        .join(', ')
+    })()`)
+  const fontSize = (selector) => js(`parseFloat(getComputedStyle(document.querySelector(${JSON.stringify(selector)})).fontSize)`)
+  const openLongCard = async (changes) => {
+    await putFirstWord(changes)
+    await setSave({ karty: oneCard, pominiete: onlyFirst })
+    await waitFor(`!!document.getElementById('card')`, 6000)
+    await waitForFreshCard()
+    await key(' ')
+    await waitFor(`document.getElementById('card').classList.contains('revealed')`, 2000)
+    await wait(300)
+  }
+  // 390x660 is an iPhone 390x844 without the space under the status bar and over the home bar.
+  for (const [width, height] of [[390, 660], [375, 667], [320, 568]]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true })
+    await openLongCard(longText)
+    const cut = await cutParts()
+    check(`long text (${width}x${height}): the whole word, translation and sentences are on the card`, cut === '' && (await fits('#card')) && !(await js(`document.getElementById('card').hasAttribute('data-scrolls')`)), cut)
+    check(`long text (${width}x${height}): it stays readable`, (await fontSize('#card .word')) >= 22 && (await fontSize('#card .translation')) >= 16 && (await fontSize('#card .sentence')) >= 14, `${await fontSize('#card .word')} / ${await fontSize('#card .translation')} / ${await fontSize('#card .sentence')}`)
+    await screenshot(`card-long-${width}`)
+  }
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 660, deviceScaleFactor: 2, mobile: true })
+  await openLongCard({ ...longText, pl: Array(12).fill(longText.pl).join('. ') })
+  const tooLong = await js(`(() => { const c = document.getElementById('card'); return { scrolls: c.hasAttribute('data-scrolls'), scrollTop: c.scrollTop, height: c.clientHeight, content: c.scrollHeight, wordTop: Math.round(c.querySelector('.word').getBoundingClientRect().top - document.getElementById('card-side').getBoundingClientRect().bottom) } })()`)
+  check('a text too long at any size: the card starts with the word and scrolls', tooLong.scrolls && tooLong.scrollTop === 0 && tooLong.content > tooLong.height && tooLong.wordTop >= 0, JSON.stringify(tooLong))
+  await drag('#card', 0, -200, 12)
+  await wait(500)
+  check('a text too long at any size: a finger up scrolls the card and does not grade it', (await js(`document.getElementById('card')?.scrollTop > 50 && document.getElementById('card').classList.contains('revealed')`)) && (await xp()) === 0, `scrollTop ${await js(`document.getElementById('card')?.scrollTop`)}, ${await xp()} pts`)
+  await screenshot('card-scrolls')
+  await openLongCard({ w: firstWord, pl: 'krótko', zdanie: firstSentence, zdaniePl: firstSentencePl, znaczenia: null })
+  check('a short text keeps the full size', (await js(`document.querySelector('#card .card-content').style.getPropertyValue('--fit')`)) === '1' && (await fontSize('#card .translation')) > 28, String(await fontSize('#card .translation')))
+  await putFirstWord({ pl: firstPl, znaczenia: firstMeanings })
+  await setSave(showState)
+  await waitFor(`!!document.getElementById('card')`, 6000)
   await cdp('Emulation.setDeviceMetricsOverride', { width: 375, height: 667, deviceScaleFactor: 2, mobile: true })
   await wait(400)
   await tap('#card .close')

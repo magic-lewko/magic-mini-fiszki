@@ -17,6 +17,7 @@
   import * as study from '../study.js'
   import { GRADE_ICONS, SWIPES, markWord } from '../text.js'
   import Icon from './Icon.svelte'
+  import { fitText } from './fit.js'
   import { ui } from '../ui.svelte.js'
   import { exitToHome, gradeCard, isBusy, pronounce, reveal, skipCurrent, undoGrade } from '../app.svelte.js'
 
@@ -198,28 +199,30 @@
 >
   <!-- Which side is asked (look A): a quiet caption in the corner, so the big word stays the only thing that leads. -->
   <span class="card-side" id="card-side">{data.direction === 'en' ? 'English' : 'Polish'}</span>
-  {#if data.direction === 'en'}
-    <div class="word">{word.w}</div>
-    {#if front}<div class="sentence front-sentence" id="front-sentence">{front.before}{#if front.match}<mark>{front.match}</mark>{/if}{front.after}</div>{/if}
-    <button class="speaker" type="button" aria-label="Pronunciation" onclick={() => pronounce(word.w)}><Icon name="speaker" /></button>
-    <div class="reveal">
-      {@render photo()}
-      {#if meanings.length > 1}
-        {@render meaningList()}
-      {:else}
-        <div class="translation">{word.pl}</div>
-        {@render sentences(meanings[0])}
-      {/if}
-    </div>
-  {:else}
-    <div class="translation big">{word.pl}</div>
-    <div class="reveal">
-      {@render photo()}
+  <div class="card-content" {@attach fitText}>
+    {#if data.direction === 'en'}
       <div class="word">{word.w}</div>
-      <div class="pronunciation"><button class="speaker" type="button" aria-label="Pronunciation" onclick={() => pronounce(word.w)}><Icon name="speaker" /></button></div>
-      {#if meanings.length > 1}{@render meaningList()}{:else}{@render sentences(meanings[0])}{/if}
-    </div>
-  {/if}
+      {#if front}<div class="sentence front-sentence" id="front-sentence">{front.before}{#if front.match}<mark>{front.match}</mark>{/if}{front.after}</div>{/if}
+      <button class="speaker" type="button" aria-label="Pronunciation" onclick={() => pronounce(word.w)}><Icon name="speaker" /></button>
+      <div class="reveal">
+        {@render photo()}
+        {#if meanings.length > 1}
+          {@render meaningList()}
+        {:else}
+          <div class="translation">{word.pl}</div>
+          {@render sentences(meanings[0])}
+        {/if}
+      </div>
+    {:else}
+      <div class="translation big">{word.pl}</div>
+      <div class="reveal">
+        {@render photo()}
+        <div class="word">{word.w}</div>
+        <div class="pronunciation"><button class="speaker" type="button" aria-label="Pronunciation" onclick={() => pronounce(word.w)}><Icon name="speaker" /></button></div>
+        {#if meanings.length > 1}{@render meaningList()}{:else}{@render sentences(meanings[0])}{/if}
+      </div>
+    {/if}
+  </div>
   <!-- The cross ends study. It is on the card, not in the top bar: the bar must stay a clean progress bar,
        and a 44 px touch target would not fit there without pushing the card down. -->
   <button class="close on-card no-reveal" type="button" aria-label="End study" onclick={exitToHome}><Icon name="close" /></button>

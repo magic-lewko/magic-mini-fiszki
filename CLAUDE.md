@@ -122,6 +122,8 @@ npm run script:deploy      # create (first time) or deploy the sheet script; nee
   otherwise Chrome does not create CacheStorage.
 - Svelte delegates events like `oninput` through bubbling. Form fields use `{@attach listen('input', ...)}`
   (`components/listen.js`), so an input event without bubbles (tests, autofill) still reaches them.
+- The card text is sized by `components/fit.js` (`--fit` multiplies the font sizes in `styles.css`). A new element in
+  `.card-content` needs its size in that formula too, otherwise a long card does not shrink enough and scrolls.
 - Node 24 from the folder above: `node --test magic-mini-fiszki/` works through `tests.mjs` (the `main` field in
   `package.json`). The name `tests.mjs` does not match `*.test.mjs` on purpose, so tests do not count twice.
 - iOS speaks (Web Speech) only in reaction to a user gesture, so call `speak()` only from a tap handler.
